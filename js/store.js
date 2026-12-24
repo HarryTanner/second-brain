@@ -20,15 +20,40 @@
   st.browserRoot = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('second-brain', { create: true });
   st.open = (handle, kind) => { st.root = handle; st.kind = kind; st.name = kind === 'browser' ? 'Browser storage' : handle.name; };
 
+  /* ---- noticing files that something else (an AI, a text editor) wrote into the folder ---- */
+  const seen = new Map(), writing = new Set(), stampOf = (f) => f.lastModified + ':' + f.size;
+  st.dirOf = (type) => DIRS[type];
+  st.busy = (id) => st.dirty.has(id) || writing.has(id);
+  st.forget = (dir, name) => seen.delete(dir + '/' + name);
+  st.changed = async () => {
+    const out = [];
+    for (const dir of Object.values(DIRS)) for await (const [name, fh] of (await sub(dir)).entries()) {
+      if (fh.kind !== 'file' || !name.endsWith('.md')) continue;
+      let file; try { file = await fh.getFile(); } catch (e) { continue; }
+      const key = dir + '/' + name, s = stampOf(file);
+      if (seen.get(key) !== s) { seen.set(key, s); out.push([dir, name, file]); }
+    }
+    return out;
+  };
+  st.bibChanged = async () => {
+    const parts = [];
+    for await (const [name, fh] of (await sub('bibliography')).entries()) if (fh.kind === 'file' && /\.(json|bib|bibtex)$/i.test(name)) parts.push(name + stampOf(await fh.getFile()));
+    const now = parts.sort().join('|'), was = st.bibStamp;
+    st.bibStamp = now;
+    return was !== now;
+  };
+
   st.loadAll = async () => {
     const out = [];
+    seen.clear(); writing.clear(); st.bibStamp = undefined;
     const read = async (dir, create) => {
       let d; try { d = await st.root.getDirectoryHandle(dir, { create }); } catch (e) { return; }
       for await (const [name, fh] of d.entries()) {
         if (fh.kind !== 'file' || !name.endsWith('.md')) continue;
         try {
-          const ent = SB.deserialize(await (await fh.getFile()).text(), name.slice(0, -3));
-          ent._dir = dir;
+          const file = await fh.getFile(), ent = SB.deserialize(await file.text(), name.slice(0, -3));
+          ent._dir = dir; seen.set(dir + '/' + name, stampOf(file));
+          ent.created = ent.created || new Date(file.lastModified).toISOString();   // written by an AI or by hand
           if (ent.type) out.push(ent);
         } catch (e) { console.warn('Skipped unreadable file', dir + '/' + name, e); }
       }
@@ -43,8 +68,9 @@
   /* ---- backup.json: the whole brain in one file, kept beside the folders and rewritten after every change ---- */
   st.BACKUP = 'backup.json';
   st.snapshot = async () => JSON.stringify({ app: 'second-brain', format: 2, saved: new Date().toISOString(),
-    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), view: st.view || undefined, bibliography: await st.readBib() }, null, 1);
+    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), ai: st.ai || undefined, view: st.view || undefined, bibliography: await st.readBib() }, null, 1);
   st.view = null;      // where you are on the map; kept in the backup so an update resumes there
+  st.ai = false;       // whether CLAUDE.md, the instructions for an AI, is kept in the folder
   st.ready = false;    // no backup is written while a brain is still loading, or a half-read one could replace a good one
   st.readBackup = async () => {
     let text;
@@ -85,7 +111,10 @@
     clearTimeout(st.timer);
     const batch = [...st.dirty.values()];
     st.dirty.clear();
-    for (const ent of batch) st.chain = st.chain.then(() => write(DIRS[ent.type], ent.id + '.md', SB.serialize(ent)));
+    for (const ent of batch) {
+      writing.add(ent.id);
+      st.chain = st.chain.then(() => write(DIRS[ent.type], ent.id + '.md', SB.serialize(ent))).finally(() => { if (!st.dirty.has(ent.id)) writing.delete(ent.id); });
+    }
     st.chain = st.chain.then(st.writeBackup).then(() => { if (!st.dirty.size) st.onStatus('saved'); }, (e) => { console.error(e); st.onStatus('error'); });
     return st.chain;
   };
@@ -102,8 +131,8 @@
     }
     return out;
   };
-  st.writeBib = async (name, text) => { await write('bibliography', name, text); if (SB.db.ents.size || SB.db.sources.size) st.backupSoon(); };
-  st.removeBib = async (name) => { await (await sub('bibliography')).removeEntry(name); st.backupSoon(); };
+  st.writeBib = async (name, text) => { await write('bibliography', name, text); await st.bibChanged(); if (SB.db.ents.size || SB.db.sources.size) st.backupSoon(); };
+  st.removeBib = async (name) => { await (await sub('bibliography')).removeEntry(name); await st.bibChanged(); st.backupSoon(); };
 
   /* Copy the whole brain into another folder (e.g. out of browser storage). */
   st.copyTo = async (target, from = st.root) => {

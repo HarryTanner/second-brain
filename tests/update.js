@@ -50,6 +50,37 @@ const bridge = () => {
   page = await open(); await page.waitForTimeout(500);
   assert.deepStrictEqual(await state(page), before, 'same things, same places, same view');
   assert.strictEqual(fs.readdirSync(path.join(dir, 'notes')).length, 8, 'Markdown files are back on disk');
+  // An AI writes files into the open folder: they appear on the map, marked as its own.
+  await page.click('#btn-ai'); await page.waitForSelector('#dlg textarea');
+  if (process.argv[2]) await page.screenshot({ path: process.argv[2] + '/8-ai-dialog.png' });
+  assert(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8').includes('author: "ai:claude"'), 'instructions are in the folder');
+  await page.click('#dlg button:has-text("Close")');
+  const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
+  put('notes/n-half.md', '---\nid: n-half\nty');                                   // caught half-written
+  put('bibliography/ong1982orality.json', JSON.stringify([{ id: 'ong1982orality', 'citation-key': 'ong1982orality', type: 'book', title: 'Orality and Literacy', author: [{ family: 'Ong', given: 'Walter J.' }], issued: { 'date-parts': [[1982]] } }]));
+  put('notes/n-ong-1.md', '---\nid: n-ong-1\ntype: note\nauthor: "ai:claude"\nkind: observation\n---\n\nWriting restructures consciousness. [@ong1982orality, p. 77]\n');
+  put('notes/n-ong-2.md', '---\nid: n-ong-2\ntype: note\nauthor: "ai:claude"\nkind: fact\n---\n\nA second point.\n');
+  put('connections/x-ong.md', '---\nid: x-ong\ntype: connection\nauthor: "ai:claude"\ntitle: "Writing: a technology"\nmembers: [n-ong-1, n-ong-2]\n---\n');
+  await page.waitForFunction(() => SB.get('n-ong-1') && SB.get('x-ong') && SB.sourceEnt('ong1982orality'), null, { timeout: 12000 });
+  put('notes/n-half.md', '---\nid: n-half\ntype: note\nauthor: "ai:claude"\n---\n\nNow finished.\n');
+  await page.waitForFunction(() => SB.get('n-half'), null, { timeout: 12000 });
+  assert.deepStrictEqual(await page.evaluate(() => ({ ai: ['n-ong-1', 'n-ong-2', 'x-ong', 'n-half'].every((i) => SB.isAI(SB.get(i)) && SB.map.byId.has(i) && SB.map.byId.get(i).ai), members: SB.get('x-ong').members, title: SB.get('x-ong').title })),
+    { ai: true, members: ['n-ong-1', 'n-ong-2'], title: 'Writing: a technology' }, 'AI notes are on the map and marked');
+  // A file changed outside while you type in another: your typing survives; then the AI corrects its own note.
+  await page.evaluate(() => SB.app.goTo(SB.get('n-half'))); await page.fill('#panel textarea', 'My own edit.');
+  put('notes/n-ong-2.md', fs.readFileSync(path.join(dir, 'notes/n-ong-2.md'), 'utf8').replace('A second point.', 'A corrected point.'));
+  await page.waitForFunction(() => SB.get('n-ong-2').body === 'A corrected point.', null, { timeout: 12000 });
+  await page.waitForTimeout(2600);
+  assert.deepStrictEqual(await page.evaluate(() => [SB.get('n-half').body, document.querySelector('#panel textarea').value]), ['My own edit.', 'My own edit.']);
+  assert(ops.read(['notes', 'n-half.md']).includes('My own edit.'));
+  // “Scrap that”: the AI takes back its own note, but cannot take back a person's.
+  const mine = await page.evaluate(() => SB.all('note').find((n) => !SB.isAI(n)).id);
+  for (const f of ['n-ong-2', mine]) put('notes/' + f + '.md', ops.read(['notes', f + '.md']).replace('type: note', 'type: note\nscrap: true'));
+  await page.waitForFunction(() => !SB.get('n-ong-2'), null, { timeout: 12000 }); await page.waitForTimeout(900);
+  assert(await page.evaluate((i) => !!SB.get(i), mine), 'your notes stay');
+  assert(!fs.existsSync(path.join(dir, 'notes/n-ong-2.md')));
+  const saved = JSON.parse(ops.read(['backup.json']));
+  assert(!saved.entities.some((e) => e.id === 'n-ong-2') && ['n-ong-1', 'x-ong', 'n-half'].every((i) => saved.entities.some((e) => e.id === i)) && saved.ai && saved.bibliography.some((b) => b.name === 'ong1982orality.json'), 'the backup includes the AI notes');
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] + '/7-after-update.png' });
   assert.deepStrictEqual(errors, []);
   await browser.close(); fs.rmSync(dir, { recursive: true });

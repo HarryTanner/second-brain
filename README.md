@@ -61,6 +61,23 @@ into a formatted bibliography. With the [Better BibTeX](https://retorque.re/zote
 plug-in your citation keys match Zotero's and stay stable; export with *Keep updated* straight
 into `your-brain/bibliography/` and the bibliography follows your library.
 
+## Working with an AI
+
+There is no API and no key. Your brain is a folder of Markdown files, so any AI on your computer
+that can work in a folder, such as Claude Desktop, can take notes in it, and the map picks them up.
+
+1. Press **AI** in the top bar. This puts `CLAUDE.md`, the instructions an AI needs, in your brain folder.
+2. In the **Code** tab of Claude Desktop, choose that folder and paste one of the two starting prompts:
+   **Live, while you read** (press **Talk to Claude** if you have it, or use your computer's dictation) or **Read a PDF for me** (attach the PDF and say what you want from it).
+3. Keep Second Brain open beside it. New notes appear within a few seconds.
+
+Everything an AI writes has `author: "ai:…"`, a dashed cyan ring and an **AI** badge, and can be hidden
+with one click in the legend. It is told never to change what you wrote. Put standing wishes of your own in `MY-INSTRUCTIONS.md`.
+What you say and the PDFs you attach go to the AI's own service; Second Brain sends nothing anywhere.
+
+Two things to remember: `backup.json` only includes AI notes once Second Brain has been open and seen them,
+so **open it before you delete files to update**; and keep PDFs outside the brain folder, since updating clears it.
+
 ## Backup
 
 Your brain folder always contains **`backup.json`**: one file holding every source, note,
@@ -76,8 +93,8 @@ question, connection and hub, plus the bibliography. It is rewritten after every
 
 ### Updating Second Brain
 
-1. Close the Second Brain tab.
-2. In its folder, delete everything **except `backup.json`**.
+1. Open Second Brain once so the backup is current, then close the tab.
+2. In its folder, delete everything **except `backup.json`** (and `MY-INSTRUCTIONS.md`, if you made one).
 3. Copy the new version's files in, so that `index.html` sits beside `backup.json` again.
 4. Open `index.html` and press **Reopen** (or choose that folder). Everything is rebuilt and you carry on where you left off.
 
@@ -120,9 +137,6 @@ Research, Lists) is converted the first time it is opened.
 
 ## Built to grow
 
-- **AI alongside you (not built yet).** Every file has an `author` field. Anything whose author
-  starts with `ai` is drawn with a dashed cyan ring and an **AI** badge, and can be hidden with one
-  click. A future assistant only has to write Markdown files in the format above.
 - **Cloud.** All reading and writing goes through a handful of functions in `js/store.js`. A cloud
   back end replaces that one file; the folder of Markdown can be uploaded as it is.
 

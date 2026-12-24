@@ -63,12 +63,12 @@
   };
   SB.centre = (ents) => { const p = ents.filter((e) => e && e.x != null); return p.length ? [p.reduce((a, e) => a + e.x, 0) / p.length, p.reduce((a, e) => a + e.y, 0) / p.length] : null; };
   /* Give a place to anything that has none (converted or hand-written files). */
-  SB.ensurePlaced = () => {
+  SB.ensurePlaced = (ox = 0, oy = 0) => {
     for (let pass = 0; pass < 4; pass++) for (const e of db.ents.values()) {
       if (e.x != null) continue;
       const c = SB.centre([...SB.neighbours(e.id)].map(SB.get).filter((n) => n !== e));
       if (!c && pass < 3) continue;
-      [e.x, e.y] = SB.freeSpot(c ? c[0] : 0, c ? c[1] + (e.type === 'connection' ? 0 : 80) : 0, e.type === 'connection' ? 140 : 300);
+      [e.x, e.y] = SB.freeSpot(c ? c[0] : ox, c ? c[1] + (e.type === 'connection' ? 0 : 80) : oy, e.type === 'connection' ? 140 : 300);
       SB.touch(e);
     }
   };

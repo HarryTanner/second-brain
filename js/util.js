@@ -80,6 +80,7 @@ window.SB = window.SB || {};
     const { meta, body } = SB.parseDoc(text);
     const ent = { ...meta, body };
     if (!ent.id) ent.id = fallbackId;
+    if (typeof ent.members === 'string') ent.members = ent.members.match(/[\w-]+/g) || [];   // members: [a, b] without quotes
     return ent;
   };
 })(window.SB);

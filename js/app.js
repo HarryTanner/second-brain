@@ -243,7 +243,7 @@
 
   /* ------------------------------------------------------------------ bibliography */
   let bibRender = null, toastTimer = 0, lastImport = '';
-  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 6000); }
+  function toast(msg, go) { const t = $('#toast'); t.textContent = msg; t.onclick = () => { t.hidden = true; go && go(); }; t.style.cursor = go ? 'pointer' : ''; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 6000); }
   async function importFiles(files) {
     const out = [];
     for (const file of files) {
@@ -473,6 +473,41 @@
     SB.store.view = { cam: { ...map.cam }, focus: S.focus, sel: S.sel, showAI: S.showAI };
     clearTimeout(viewTimer); viewTimer = setTimeout(SB.store.backupSoon, 1000);
   }
+  /* ------------------------------------------------------------------ an AI working in the same folder */
+  /* A source that is cited and in the bibliography gets its point on the map. */
+  function placeCited(ents) {
+    for (const e of ents) for (const c of SB.citesOf(e)) if (SB.db.sources.has(c.key) && !SB.sourceEnt(c.key)) S.extra.add(SB.create('source', { key: c.key, author: e.author }).id);
+  }
+  function onOutside(fresh, bib, scrapped) {
+    const ents = fresh.map((f) => f.ent), made = fresh.filter((f) => f.isNew).length;
+    placeCited(bib ? [...SB.db.ents.values()] : ents);
+    for (const e of ents) S.extra.add(e.id);
+    SB.ensurePlaced(...spot());
+    SB.separate();
+    SB.store.backupSoon();
+    refresh();
+    const typing = $('#panel').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (!typing) renderPanel();
+    if (!fresh.length && scrapped) return toast('AI: ' + scrapped + ' removed');
+    if (!fresh.length) return toast('The bibliography was updated.');
+    const who = ents.every(SB.isAI) ? 'AI' : 'From the folder', last = ents[ents.length - 1];
+    toast(who + ': ' + (made ? made + ' added' : '') + (made && made < fresh.length ? ', ' : '') + (made < fresh.length ? fresh.length - made + ' changed' : '') + ' — ' + SB.clip(SB.title(last), 60), () => goTo(last));
+  }
+  async function aiDialog() {
+    if (SB.store.kind !== 'folder') return SB.ui.info('Work with an AI', h('p', {}, 'This brain lives inside the browser, where no other program can reach it. Use the storage button (top right) to copy it to a folder first.'));
+    let ours;
+    try { ours = await SB.live.writeGuide(); } catch (e) { return toast('Could not write the instructions: ' + e.message); }
+    SB.store.ai = true; SB.store.backupSoon();
+    const copy = (text) => h('button', { type: 'button', class: 'primary', onclick: async (ev) => { const b = ev.target; try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Select the text and copy it'; } } }, 'Copy');
+    const recipe = (title, how, text) => h('section', {}, h('h3', {}, title), h('p', { class: 'muted' }, how), h('textarea', { rows: 4, readOnly: true, value: text }), h('div', { class: 'row' }, copy(text)));
+    await SB.ui.info('Work with an AI', h('div', {},
+      h('p', {}, 'In the Code tab of Claude Desktop, choose the folder “' + SB.store.name + '” and paste one of these. Keep this page open beside it: each note appears here as it is written, with a dashed ring.'),
+      !ours && h('p', { class: 'news' }, 'This folder already has a CLAUDE.md of its own, which was left alone. The AI will not know the note format until you move or rename it and open this window again.'),
+      recipe('Live, while you read', 'Finish the sentence with what you are reading and send it. Then press Talk to Claude, if you see that button beside the text box, or use your computer’s dictation, or type.', SB.live.LIVE),
+      recipe('Read a PDF for me', 'Attach the PDF with the + button, and finish the sentence with your instruction.', SB.live.PDF),
+      h('p', { class: 'muted' }, 'What you say, and the PDF, go to that AI’s service. Second Brain itself sends nothing.')));
+  }
+
   async function start(handle, kind) {
     clearTimeout(viewTimer); SB.store.ready = false;
     SB.store.open(handle, kind);
@@ -487,10 +522,15 @@
     }
     const backup = await SB.store.readBackup();
     const restored = backup ? await SB.store.restore(backup) : 0;   // files deleted, or a newer backup copied in
+    for (const e of [...SB.db.ents.values()]) if (e.scrap && SB.isAI(e)) SB.destroy(e);   // an AI took back its own note
+    await SB.store.bibChanged();
     await SB.bib.load();
+    placeCited([...SB.db.ents.values()]);
     SB.ensurePlaced();
     SB.separate();
     const view = (SB.store.view = (backup && backup.view) || null);
+    SB.store.ai = !!(backup && backup.ai);
+    if (SB.store.ai && kind === 'folder') await SB.live.writeGuide().catch((e) => console.warn(e));
     SB.store.ready = true;
     await SB.store.flush();                                          // also (re)builds backup.json if it was missing
     if (backup && backup.damaged) toast('backup.json could not be read. It was kept as backup-damaged.json and a new one was built from your files.');
@@ -532,7 +572,7 @@
     window.addEventListener('beforeunload', () => SB.store.flush());
     $('#search').addEventListener('input', search);
     $('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('#results .item'); b && b.click(); } if (e.key === 'Escape') { e.target.value = ''; search(); e.target.blur(); } });
-    $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = storageMenu;
+    $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = storageMenu; $('#btn-ai').onclick = aiDialog; SB.live.onChange = onOutside;
     $('#z-in').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1.35); $('#z-out').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1 / 1.35); $('#z-fit').onclick = () => map.fit(true);
     $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); noteView(); };
     $('#file').onchange = (ev) => { const f = [...ev.target.files]; ev.target.value = ''; if (f.length) importFiles(f); };

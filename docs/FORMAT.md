@@ -4,6 +4,9 @@ Each entity is one Markdown file: a front-matter block of `key: value` lines, th
 Values are either a plain string or JSON (`["a","b"]`, `"quoted: string"`, `12`), which keeps
 the block valid YAML. The file name is the `id` plus `.md`.
 
+Files may be written by other programs while the app is open; it reads them within a few seconds.
+`author` must be set by whoever writes the file; `id` must equal the file name.
+
 Common fields: `id`, `type`, `author` (`human`, or `ai` / `ai:<name>`), optional `agent`,
 `created`, `modified`, and `x`, `y` (its place on the map; assigned automatically if missing).
 
