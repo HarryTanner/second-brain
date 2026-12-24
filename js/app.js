@@ -498,13 +498,13 @@
     let ours;
     try { ours = await SB.live.writeGuide(); } catch (e) { return toast('Could not write the instructions: ' + e.message); }
     SB.store.ai = true; SB.store.backupSoon();
-    const copy = (text) => h('button', { type: 'button', class: 'primary', onclick: async (ev) => { const b = ev.target; try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Select the text and copy it'; } } }, 'Copy');
-    const recipe = (title, how, text) => h('section', {}, h('h3', {}, title), h('p', { class: 'muted' }, how), h('textarea', { rows: 4, readOnly: true, value: text }), h('div', { class: 'row' }, copy(text)));
+    const say = (title, ...lines) => h('section', {}, h('h3', {}, title), h('ul', {}, lines.map((l) => h('li', {}, l))));
     await SB.ui.info('Work with an AI', h('div', {},
-      h('p', {}, 'In the Code tab of Claude Desktop, choose the folder “' + SB.store.name + '” and paste one of these. Keep this page open beside it: each note appears here as it is written, with a dashed ring.'),
+      h('p', {}, 'In the Code tab of Claude Desktop, choose the folder “' + SB.store.name + '”. That is all: it reads the instructions kept there (CLAUDE.md) each time, so just say what you want. Keep this page open beside it, and what it writes appears here within seconds, with a dashed ring.'),
       !ours && h('p', { class: 'news' }, 'This folder already has a CLAUDE.md of its own, which was left alone. The AI will not know the note format until you move or rename it and open this window again.'),
-      recipe('Live, while you read', 'Finish the sentence with what you are reading and send it. Then press Talk to Claude, if you see that button beside the text box, or use your computer’s dictation, or type.', SB.live.LIVE),
-      recipe('Read a PDF for me', 'Attach the PDF with the + button, and finish the sentence with your instruction.', SB.live.PDF),
+      say('Things to say', '“Make individual notes on this PDF with page numbers.” (attach it with +)', '“Make a bibliography source for Ong, Orality and Literacy.”', '“I’m reading Goody, page 81. Note: lists have edges.”',
+        '“Connect this thought with the one about forgetting, down to the south-east.” (“this” is whatever you have clicked here)', '“No, the other one.” “Scrap that.”'),
+      say('To make it smoother', 'Set Claude’s permission mode to “Accept edits”, so it does not ask before every note.', 'Press Talk to Claude to speak, if you see it beside the text box; otherwise use your computer’s dictation.', 'Standing wishes of your own go in a file called MY-INSTRUCTIONS.md in this folder.'),
       h('p', { class: 'muted' }, 'What you say, and the PDF, go to that AI’s service. Second Brain itself sends nothing.')));
   }
 

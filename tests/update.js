@@ -51,7 +51,7 @@ const bridge = () => {
   assert.deepStrictEqual(await state(page), before, 'same things, same places, same view');
   assert.strictEqual(fs.readdirSync(path.join(dir, 'notes')).length, 8, 'Markdown files are back on disk');
   // An AI writes files into the open folder: they appear on the map, marked as its own.
-  await page.click('#btn-ai'); await page.waitForSelector('#dlg textarea');
+  await page.click('#btn-ai'); await page.waitForSelector('#dlg section');
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] + '/8-ai-dialog.png' });
   assert(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8').includes('author: "ai:claude"'), 'instructions are in the folder');
   await page.click('#dlg button:has-text("Close")');
@@ -73,6 +73,16 @@ const bridge = () => {
   await page.waitForTimeout(2600);
   assert.deepStrictEqual(await page.evaluate(() => [SB.get('n-half').body, document.querySelector('#panel textarea').value]), ['My own edit.', 'My own edit.']);
   assert(ops.read(['notes', 'n-half.md']).includes('My own edit.'));
+  // A source on its own; a second file for a source already on the map is dropped; compass directions in the guide match the map.
+  put('bibliography/yates1966memory.json', JSON.stringify([{ id: 'yates1966memory', 'citation-key': 'yates1966memory', type: 'book', title: 'The Art of Memory', author: [{ family: 'Yates', given: 'Frances A.' }], issued: { 'date-parts': [[1966]] } }]));
+  for (const k of ['yates1966memory', 'ong1982orality']) put('sources/s-' + k + '.md', '---\nid: s-' + k + '\ntype: source\nauthor: "ai:claude"\nkey: ' + k + '\n---\n');
+  await page.waitForFunction(() => SB.get('s-yates1966memory') && SB.get('s-yates1966memory').x != null, null, { timeout: 12000 }); await page.waitForTimeout(500);
+  assert.deepStrictEqual(await page.evaluate(() => [SB.title(SB.get('s-yates1966memory')), SB.all('source').filter((s) => s.key === 'ong1982orality').length]), ['Yates 1966', 1]);
+  assert(!fs.existsSync(path.join(dir, 'sources/s-ong1982orality.md')));
+  assert(/^x: -?\d+$/m.test(ops.read(['sources', 's-yates1966memory.md'])), 'positions are written back for the AI to read');
+  assert.deepStrictEqual(await page.evaluate(() => { const [a, b] = SB.map.toScreen(0, 0), [c, d] = SB.map.toScreen(10, 10); return [c > a, d > b]; }), [true, true], 'x is east, y is south');
+  await page.evaluate(() => SB.app.goTo(SB.get('n-half'))); await page.waitForTimeout(1800);
+  assert.strictEqual(JSON.parse(ops.read(['backup.json'])).view.sel, 'n-half', 'an AI can tell what is selected');
   // “Scrap that”: the AI takes back its own note, but cannot take back a person's.
   const mine = await page.evaluate(() => SB.all('note').find((n) => !SB.isAI(n)).id);
   for (const f of ['n-ong-2', mine]) put('notes/' + f + '.md', ops.read(['notes', f + '.md']).replace('type: note', 'type: note\nscrap: true'));

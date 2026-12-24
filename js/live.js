@@ -23,6 +23,7 @@
     for (const [dir, name, file, id, ent] of found) {
       const cur = ents.get(id);
       if (st.busy(id)) { st.forget(dir, name); continue; }                  // you are editing it: yours is written first
+      if (!cur && ent.type === 'source' && SB.sourceEnt(ent.key)) { st.remove(ent); continue; }   // that source is on the map already
       if (ent.scrap) { if (SB.isAI(cur || ent)) { ents.set(id, cur || ent); SB.destroy(ents.get(id)); scrapped++; } continue; }
       ent.created = ent.created || (cur && cur.created) || new Date(file.lastModified).toISOString();
       if (cur && SB.serialize(cur) === SB.serialize(ent)) continue;
@@ -38,11 +39,6 @@
   live.check = () => (st.chain = st.chain.then(sweep).catch((e) => console.warn('Could not look for new files', e)));
   let waiting = false;
   setInterval(() => { if (waiting || !st.ready) return; waiting = true; live.check().finally(() => { waiting = false; }); }, 2000);
-
-  live.LIVE = 'Read CLAUDE.md in this folder. You are my live note-taker: I am reading, and I will talk to you as I go. '
-    + 'Each time I say something worth keeping, write it into the brain straight away as one note, then answer with one short line only. I am reading: ';
-  live.PDF = 'Read CLAUDE.md in this folder. Then read the whole of the PDF I give you and take notes from it into the brain, one point per note, each with its page number. '
-    + 'What I want from it: ';
 
   /* Write the instructions, unless a CLAUDE.md that is not ours is already there. */
   live.writeGuide = async () => {
@@ -60,6 +56,17 @@
 This folder is a person's Second Brain: a map of sources, notes, questions and the connections between them.
 Every point on the map is one small Markdown file. **Write a file and it appears on their map within seconds.**
 You need no script, API or server: only create files. If MY-INSTRUCTIONS.md exists, read it and follow it too.
+
+**You are their note-taker from the first message.** They will not explain any of this again. They may be talking, so act on
+short, rough requests at once, without a plan or a request for confirmation, and answer in one short line. The map is open in front of them: they see the result and will correct you.
+
+| They say | You do |
+|---|---|
+| "Make individual notes on this PDF with page numbers" | Add the source if it is missing, then one note per point, each citing it with its page |
+| "Make a bibliography source for X" | Look X up, write the source, say in one line what you found |
+| "Note: …", "Quote, page 40: …", or simply a thought | One note, citing what they are reading |
+| "Connect this thought and that thought" | Find the likeliest two (see *Finding what they mean*) and write one connection |
+| "No, the other one" / "Scrap that" | Put your last file right, or scrap it |
 
 ## Rules
 
@@ -100,7 +107,12 @@ If the work is not there, add it as its own new file \`bibliography/<key>.json\`
    "publisher": "Methuen", "publisher-place": "London" }]
 \`\`\`
 
-Take the details from the work itself. The source's point on the map is made for you.
+Take the details from the work itself. A cited source gets its point on the map by itself.
+
+**"Make a source for X":** search the web for the published details (publisher, library catalogue, DOI record), and prefer the edition they name.
+Fill in every field you can confirm: all authors and editors with \`family\` and \`given\` apart, year, publisher, place, \`container-title\`, volume, issue, pages, DOI or ISBN.
+Leave out what you cannot confirm; never guess one. If two works fit equally well, take the likelier and name the other. If you cannot search, say so and ask for the details.
+Write \`bibliography/<key>.json\`, and then, so that it shows at once even though nothing cites it yet, \`sources/s-<key>.md\` with \`type: source\`, \`key: <key>\`, \`id\` and \`author\` (skip this if a file in \`sources/\` already has that key).
 
 ## Questions, connections and hubs, when asked for
 
@@ -109,19 +121,34 @@ Take the details from the work itself. The source's point on the map is made for
 - \`hubs/h-….md\`: \`type: hub\`, \`title: "Name"\`, \`members: [...]\`, body = what it is about.
 
 They need \`id\` and \`author\` too. Put titles in double quotes.
+To hang a note on something, write the note, then a connection joining the two. Connecting never needs a change to the things connected.
 
-"This", "the one I'm on" or "what I've selected" means the id at \`view.sel\` in \`backup.json\` (read it afresh each time). To hang a note on it, write the note, then a connection joining the two.
+## Finding what they mean
+
+They describe things loosely, from memory or by where they sit on the map. Find the best match; do not ask for exact words.
+
+- **By meaning:** search \`notes/\`, \`questions/\`, \`connections/\`, \`sources/\` and \`hubs/\` for the words they use *and* for synonyms and related ideas, then judge by sense. Titles and text both count.
+- **"This", "the one I'm on":** the id at \`view.sel\` in \`backup.json\`. Read it afresh each time, since it changes as they click. If it is empty, \`view.cam\` (\`x\`, \`y\`) is the middle of what they are looking at. "That" is usually the thing just spoken of or just made.
+- **By place:** every file has \`x\` and \`y\` in its front matter. **\`x\` grows to the east (right) and \`y\` grows to the south (down).** So south-east of a thing means larger \`x\` *and* larger \`y\`; north means smaller \`y\`. Measure from the thing they name, or from \`view.cam\` if they name none; nearer is likelier. Positions of new files are filled in a few seconds after you write them.
+- **Both together** ("south-east of this one, and roughly about forgetting"): narrow by place, then choose by meaning. If they pull apart, trust the meaning.
+- **Then act on the best match** and quote a few words of each so a mistake is easy to hear: "Connected 'tokens came first' with 'a catalogue forgets'." Ask only when two are equally likely, or nothing comes close.
+- **If they correct you**, change the \`members\` of the connection you just made; do not make a second one.
 
 ## Live: the person talks while reading
 
 - Speech arrives as rough dictation. Tidy it, keep their meaning and their wording, and do not add ideas of your own.
-- Ask once what they are reading, then cite it in every note until they say otherwise. "Page 40" applies from then on.
+- Once you know what they are reading, make its source if it is missing and cite it in every note until they say otherwise. If you do not know, take the note anyway and ask then. "Page 40" applies from then on.
 - Write each note as soon as it is said. Reply with one short line ("Noted, p. 40") so as not to interrupt.
 - "Quote" means they are reading aloud: keep the words as given and say if they still need checking. "Question" makes a question. "Connect that to…" makes a connection. "Scrap that" removes your own last note (\`scrap: true\`).
 
+## When they are reading on screen
+
+If you can see their browser tab or screen, look at it when they refer to it ("this paragraph", "what I'm looking at"), take the words from there, and cite the page's own work. A web page is a source of type \`webpage\` with \`URL\`, \`accessed\` and, if shown, \`author\` and \`issued\`. If you cannot see it, say so in one line and ask them to paste or read it out. Do not click or type in their pages.
+
 ## Reading a PDF for them
 
-- Follow what they asked for. If they gave no instruction, ask what they want from it before starting.
+- Its source comes first: details from the title page, checked by a search if you can.
+- Follow what they asked for. If they only hand it over, make notes of its main points with page numbers.
 - Read all of it, in stages if it is long. Write notes as you go so they can watch and redirect you.
 - Prefer few good notes to many thin ones. Group related notes with a connection that states the idea.
 - At the end say how many notes you made, what you left out, and any pages you could not read.

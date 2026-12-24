@@ -67,9 +67,16 @@ There is no API and no key. Your brain is a folder of Markdown files, so any AI 
 that can work in a folder, such as Claude Desktop, can take notes in it, and the map picks them up.
 
 1. Press **AI** in the top bar. This puts `CLAUDE.md`, the instructions an AI needs, in your brain folder.
-2. In the **Code** tab of Claude Desktop, choose that folder and paste one of the two starting prompts:
-   **Live, while you read** (press **Talk to Claude** if you have it, or use your computer's dictation) or **Read a PDF for me** (attach the PDF and say what you want from it).
-3. Keep Second Brain open beside it. New notes appear within a few seconds.
+2. In the **Code** tab of Claude Desktop, choose that folder. It reads the instructions at the start of every session, so there is no prompt to paste.
+   Set the permission mode to **Accept edits** so it does not ask before every note.
+3. Keep Second Brain open beside it, and say or type what you want:
+   - "Make individual notes on this PDF with page numbers" (attach it with **+**)
+   - "Make a bibliography source for Ong, *Orality and Literacy*"
+   - "I'm reading Goody, page 81. Note: lists have edges"
+   - "Connect this thought with the one about forgetting, down to the south-east" ("this" is whatever you have clicked on the map)
+
+New notes appear within a few seconds. **In Google Drive:** use Drive for desktop, and choose the same folder on your computer
+in both programs. Mirror the folder, or mark it *Available offline*, so that every file is really on your disk.
 
 Everything an AI writes has `author: "ai:…"`, a dashed cyan ring and an **AI** badge, and can be hidden
 with one click in the legend. It is told never to change what you wrote. Put standing wishes of your own in `MY-INSTRUCTIONS.md`.
