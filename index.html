@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Brain</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="map"></canvas>
+
+<header id="bar">
+  <div class="brand">SECOND&nbsp;BRAIN</div>
+  <nav id="crumbs"></nav>
+  <div id="tools"></div>
+  <span class="grow"></span>
+  <div id="searchbox"><input id="search" type="search" placeholder="Search everything   /" autocomplete="off"><div id="results" hidden></div></div>
+  <button id="btn-bib" title="Sources imported from Zotero">Bibliography</button>
+  <button id="btn-store" class="ghost" title="Where this brain is stored"></button>
+  <span id="status"></span>
+</header>
+
+<div id="hint" hidden></div>
+<aside id="panel" hidden></aside>
+<div id="tip" hidden></div>
+
+<div id="zoom"><button id="z-in" title="Zoom in (+)">+</button><button id="z-out" title="Zoom out (−)">−</button><button id="z-fit" title="See everything (0)">⌂</button></div>
+<div id="legend">
+  <span><i class="g ring"></i>Question</span><span><i class="g star">✦</i>Idea</span><span><i class="g book"></i>Research</span>
+  <span><i class="g dot"></i>Note</span><span><i class="g dia"></i>Babylonian List</span><button id="l-ai" title="Show or hide everything written by an AI" hidden><i class="g ai"></i><span>Written by AI</span></button>
+</div>
+
+<section id="empty" class="card" hidden>
+  <h1>An empty sky</h1>
+  <p>Found your first City — a territory of thought — then add Questions and Ideas to it.</p>
+  <div class="row"><button id="e-city" class="primary">Found a City</button><button id="e-example">Load a small example</button></div>
+</section>
+
+<section id="welcome" class="card">
+  <h1>SECOND BRAIN</h1>
+  <p>A map of questions, ideas and the observations that connect them. Your brain is a folder of plain Markdown files on your own computer.</p>
+  <div class="col">
+    <button id="w-reopen" class="primary" hidden></button>
+    <button id="w-folder" class="primary">Open or create a brain folder</button>
+    <button id="w-browser">Try it in this browser’s private storage</button>
+  </div>
+  <small id="w-note" class="muted">Pick an empty folder to start a new brain, or the folder of an existing one.</small>
+</section>
+
+<dialog id="dlg"></dialog>
+<input id="file" type="file" accept=".json,.bib,.bibtex" hidden>
+
+<script src="js/util.js"></script>
+<script src="js/biblio.js"></script>
+<script src="js/store.js"></script>
+<script src="js/model.js"></script>
+<script src="js/map.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/example.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

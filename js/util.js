@@ -1,0 +1,78 @@
+/* Second Brain — shared helpers and the Markdown file format. */
+window.SB = window.SB || {};
+(function (SB) {
+  SB.PALETTE = ['#8fb8ff', '#c9a0ff', '#ff9fd6', '#7fe9e0', '#ffd591', '#ff9f85', '#a4f5b5', '#9aa8ff'];
+  SB.SILVER = '#cfd6e0';
+  SB.AI_COLOR = '#5ef2ff';
+
+  const PREFIX = { city: 'c', question: 'q', idea: 'i', research: 'r', note: 'n', list: 'l', connection: 'x' };
+  SB.uid = (type) => (PREFIX[type] || 'e') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  SB.hash = (s) => { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+  SB.clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+  /* Tiny DOM builder: h('div', {class:'x', onclick: fn}, child, 'text') */
+  SB.h = (tag, attrs, ...kids) => {
+    const el = document.createElement(tag);
+    for (const k in attrs || {}) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'class') el.className = v;
+      else if (k in el) el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat(9)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+    return el;
+  };
+
+  /* ---- Front matter: `key: value` lines, value is a bare string or JSON (valid YAML either way) ---- */
+  function parseVal(v) {
+    if (/^["\[{]/.test(v) || /^(-?\d+(\.\d+)?|true|false|null)$/.test(v)) {
+      try { return JSON.parse(v); } catch (e) { /* fall through to raw string */ }
+    }
+    return v;
+  }
+  function fmtVal(v) {
+    if (typeof v !== 'string') return JSON.stringify(v);
+    const bare = /^[A-Za-z][^:#\n"]*$/.test(v) && v === v.trim() && !/^(true|false|null|yes|no|on|off)$/i.test(v);
+    return bare ? v : JSON.stringify(v);
+  }
+  SB.parseDoc = (text) => {
+    const m = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?([\s\S]*)$/.exec(text);
+    if (!m) return { meta: {}, body: text.trim() };
+    const meta = {};
+    for (const line of m[1].split(/\r?\n/)) {
+      const i = line.indexOf(':');
+      if (i < 1 || /^\s*#/.test(line)) continue;
+      meta[line.slice(0, i).trim()] = parseVal(line.slice(i + 1).trim());
+    }
+    return { meta, body: m[2].trim() };
+  };
+
+  const CITE_LINE = /\n*^\[@[^\]\n]+\]\s*$/m;
+  SB.citeMark = (key, locator) => '[@' + key + (locator ? ', ' + locator : '') + ']';
+
+  /* Entity -> Markdown file text */
+  SB.serialize = (ent) => {
+    const keys = ['id', 'type', 'title', ...Object.keys(ent).filter((k) => !['id', 'type', 'title', 'body'].includes(k) && k[0] !== '_')];
+    const lines = [];
+    for (const k of keys) {
+      const v = ent[k];
+      if (v == null || v === '') continue;
+      lines.push(k + ': ' + fmtVal(v));
+    }
+    let body = (ent.body || '').trim();
+    // Notes carry their citation in pandoc/Zotero syntax so the file reads well on its own.
+    if (ent.type === 'note' && ent.source) body += '\n\n' + SB.citeMark(ent.source, ent.locator);
+    return '---\n' + lines.join('\n') + '\n---\n\n' + body + '\n';
+  };
+
+  /* Markdown file text -> entity */
+  SB.deserialize = (text, fallbackId) => {
+    const { meta, body } = SB.parseDoc(text);
+    const ent = { ...meta, body };
+    if (!ent.id) ent.id = fallbackId;
+    if (ent.type === 'note') ent.body = body.replace(CITE_LINE, '').trim();
+    return ent;
+  };
+})(window.SB);
