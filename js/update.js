@@ -88,10 +88,14 @@
     });
   };
 
+  /* When the page opens and every hour, also after the computer was asleep or the page out of sight. */
+  const HOUR = 36e5; let tried = 0;
+  up.seen = null; up.due = () => { if (Date.now() - tried > HOUR && !document.hidden && !document.querySelector('#dlg').open) up.check(); };
   /* asked: the person pressed the button, so say what came of it; otherwise only an update is worth mentioning. */
   up.check = async (asked) => {
     let v;
-    try { v = await up.latest(); } catch (e) { return asked ? up.show(null) : undefined; }
+    tried = Date.now();
+    try { v = await up.latest(); up.seen = { ok: true, number: v.number, at: Date.now() }; } catch (e) { up.seen = { ok: false, at: Date.now() }; return asked ? up.show(null) : undefined; }
     if (v.number <= SB.version.number) { if (asked) SB.app.toast('You are up to date (version ' + SB.version.number + ').'); return; }
     if (!asked) {
       let later = ''; try { later = localStorage.getItem(KEY) || ''; } catch (e) { /* ask */ }
@@ -102,6 +106,6 @@
   };
   up.start = () => {
     try { const done = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); if (done) SB.app.toast(done); } catch (e) { /* nothing to say */ }
-    up.check(); setInterval(() => { if (!document.hidden && !document.querySelector('#dlg').open) up.check(); }, DAY / 4);
+    up.check(); setInterval(up.due, HOUR / 30); document.addEventListener('visibilitychange', up.due); window.addEventListener('online', up.due);
   };
 })(window.SB);

@@ -1,6 +1,6 @@
 /* Second Brain — bibliography: reads Zotero exports (CSL JSON, BibTeX / Better BibTeX). */
 (function (SB) {
-  const bib = (SB.bib = { files: [] });
+  const bib = (SB.bib = { files: [], linked: new Set() });   // linked: the files Zotero keeps up to date (zotero.js)
   const TYPES = { article: 'article-journal', book: 'book', incollection: 'chapter', inbook: 'chapter', inproceedings: 'paper-conference',
     conference: 'paper-conference', phdthesis: 'thesis', mastersthesis: 'thesis', thesis: 'thesis', techreport: 'report', report: 'report',
     online: 'webpage', misc: 'document', unpublished: 'manuscript', movie: 'motion_picture', video: 'motion_picture' };
@@ -86,7 +86,7 @@
   /* zotero://select link when the export carries a Zotero item URI. */
   bib.zoteroLink = (s) => {
     const m = /zotero\.org\/(users|groups)\/(\d+)\/items\/([A-Z0-9]{8})/.exec(String(s.id || '') + ' ' + String(s._uri || ''));
-    return m ? (m[1] === 'groups' ? 'zotero://select/groups/' + m[2] + '/items/' + m[3] : 'zotero://select/library/items/' + m[3]) : null;
+    return m ? (m[1] === 'groups' ? 'zotero://select/groups/' + m[2] + '/items/' + m[3] : 'zotero://select/library/items/' + m[3]) : bib.linked.has(s._file) && s['citation-key'] && s.id === s['citation-key'] ? 'zotero://select/items/@' + encodeURIComponent(s.id) : null;   // the last kind is Better BibTeX's
   };
 
   /* Citation key: Better BibTeX's when present, otherwise a stable author-year-word key. */
@@ -115,16 +115,16 @@
   bib.load = () => {
     const sources = SB.db.sources;
     sources.clear(); bib.files = [];
-    const files = [...bib.texts].map(([name, text]) => ({ name, text })).sort((a, b) => a.name.localeCompare(b.name));
+    const files = [...bib.texts].map(([name, text]) => ({ name, text })).sort((a, b) => bib.linked.has(b.name) - bib.linked.has(a.name) || a.name.localeCompare(b.name));   // Zotero's own come first
     for (const f of files) {
       let items = [];
       try { items = bib.parseFile(f.name, f.text); } catch (e) { console.warn('Could not read bibliography file', f.name, e); }
       const rec = { name: f.name, total: items.length, used: 0 }; bib.files.push(rec);
-      for (const s of items) {
+      for (const [at, s] of items.entries()) {
         const base = bib.keyFor(s), prev = sources.get(base);
         if (prev && (s['citation-key'] || prev.title === s.title)) continue; // the same source, already loaded from another file
         const key = prev ? bib.keyFor(s, sources) : base;
-        s._key = key; s._file = f.name;
+        s._key = key; s._file = f.name; s._at = at;
         sources.set(key, s); rec.used++;
       }
     }

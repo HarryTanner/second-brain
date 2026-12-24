@@ -44,7 +44,7 @@
   SB.commit = (label, key, outside) => {
     const ents = {}, bib = {};
     for (const id of new Set([...shadow.keys(), ...SB.db.ents.keys()])) { const a = shadow.get(id) || null, b = now(id); if (a !== b) ents[id] = [a, b]; }
-    for (const n of new Set([...bibShadow.keys(), ...SB.bib.texts.keys()])) { const a = bibShadow.has(n) ? bibShadow.get(n) : null, b = nowBib(n); if (a !== b) bib[n] = [a, b]; }
+    for (const n of new Set([...bibShadow.keys(), ...SB.bib.texts.keys()])) { if (SB.bib.linked.has(n)) continue; const a = bibShadow.has(n) ? bibShadow.get(n) : null, b = nowBib(n); if (a !== b) bib[n] = [a, b]; }
     if (!Object.keys(ents).length && !Object.keys(bib).length) return false;
     if (!label) { const d = describe(ents, bib); label = d[0]; key = key || d[1]; }
     const last = H.undo[H.undo.length - 1], t = Date.now();
@@ -57,6 +57,9 @@
     keep(ents, bib, outside); H.onChange();
     return true;
   };
+  /* A file that Zotero keeps up to date is not ours to undo: steps forget it. adopt: it is an ordinary file again. */
+  H.release = (name) => { const f = (steps) => steps.filter((s) => { if (name in s.bib) { delete s.bib[name]; packed.delete(s); } return Object.keys(s.ents).length || Object.keys(s.bib).length; }); H.undo = f(H.undo); H.redo = f(H.redo); H.onChange(); };
+  H.adopt = (name) => { if (SB.bib.texts.has(name)) bibShadow.set(name, SB.bib.texts.get(name)); else bibShadow.delete(name); };
   function keep(ents, bib, outside) {
     if (outside) SB.store.backupSoon();
     for (const id in ents) {

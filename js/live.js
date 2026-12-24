@@ -104,15 +104,18 @@
       for (const m of val.members || []) if (!SB.get(m)) missing.set(f.id + '\n' + m, Date.now());
       fresh.add(f.id);
     }
-    const bibs = r.bib.filter((b) => !SB.bib.texts.has(b.name) || SB.bib.texts.get(b.name) === b.base);
+    for (const b of r.bib) SB.zotero.arrived(b.name, b.text);
+    const linked = SB.bib.linked, was = SB.zotero.state(), bibs = r.bib.filter((b) => linked.has(b.name) || !SB.bib.texts.has(b.name) || SB.bib.texts.get(b.name) === b.base), books = bibs.filter((b) => !linked.has(b.name));
     for (const b of bibs) SB.bib.texts.set(b.name, b.text);
     if (bibs.length) SB.bib.load();
+    const zotero = bibs.length > books.length ? SB.zotero.after(was) : '';
+    if (bibs.length > books.length) SB.store.backupSoon();
     if (fresh.size) errors.push(...live.tidy(fresh));
     for (const s of live.placeCited(bibs.length ? [...db.ents.values()] : [...fresh].map(SB.get))) { fresh.add(s.id); waiting.set(s.id, 0); }
     const one = (what, xs) => xs.length && what + ' ' + (xs.length === 1 ? '“' + SB.clip(typeof xs[0] === 'string' ? xs[0] : SB.title(xs[0]), 40) + '”' : xs.length + ' things');
-    const label = [one('new:', added), one('changed:', edited), one('deleted:', gone), bibs.length && 'bibliography'].filter(Boolean).join(', ');
+    const label = [one('new:', added), one('changed:', edited), one('deleted:', gone), books.length && 'bibliography'].filter(Boolean).join(', ');
     let placed = false;
-    if (label) { SB.separate(); SB.commit(label + ' (from the folder)', 'folder' + ++batch, true); }
+    if (label || zotero) { SB.separate(); SB.commit((label || 'keep up with Zotero') + ' (from the folder)', 'folder' + ++batch, true); }
     if (!r.partial) {
       const now = [];
       for (const [id, n] of [...waiting]) { const e = db.ents.get(id); if (!e || e.x != null) waiting.delete(id); else if (!n) waiting.set(id, 1); else { now.push(id); waiting.delete(id); } }
@@ -123,12 +126,13 @@
         else if (Date.now() - t > LATE) { missing.delete(key); errors.push('“' + SB.clip(SB.title(g), 40) + '” joins something that is not there: ' + m + '.'); }
       }
     }
-    return { label, placed, errors, added, edited, gone, bib: bibs.length, ids: [...fresh].filter((id) => (SB.get(id) || {}).x != null), any: !!label || placed || errors.length > 0 };
+    return { label, zotero, placed, errors, added, edited, gone, bib: bibs.length, ids: [...fresh].filter((id) => (SB.get(id) || {}).x != null), any: !!label || bibs.length > 0 || placed || errors.length > 0 };
   };
 
   /* On or off, as the AI button says; off to begin with, and remembered in this browser. While it is off nobody else's work is
      taken in, except into a thing you change yourself, so that saving yours never destroys theirs. */
   const KEY = 'second-brain-ai';
+  live.follows = () => (live.on || SB.zotero.waiting || SB.bib.linked.size > 0) && SB.store.ready && SB.store.kind === 'folder';   // while it is off, only Zotero's files are
   live.on = false; try { live.on = localStorage.getItem(KEY) === 'on'; } catch (e) { /* no storage: off */ }
   live.set = (on) => { live.on = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) { /* only for now, then */ } live.kick(); };
 
@@ -137,7 +141,7 @@
   let observer = null, watched = null, timer = null, soon = false;
   const SOON = 50, AGAIN = 300, ours = (p) => !p || p.length < 2 || (/^(sources|notes|questions|connections|hubs|bibliography)$/.test(p[0]) && /\.(md|json|bib|bibtex)$/i.test(p[p.length - 1]));
   async function watch() {
-    const root = live.on && SB.store.ready && SB.store.kind === 'folder' ? SB.store.root : null;
+    const root = live.follows() ? SB.store.root : null;
     if (root === watched) return;
     if (observer) observer.disconnect();
     observer = null; watched = root;
@@ -149,7 +153,7 @@
   async function look() {
     const t0 = performance.now(); soon = false;
     await watch();
-    const can = live.on && SB.store.ready && SB.store.kind === 'folder' && !document.hidden;
+    const can = live.follows() && !document.hidden;
     if (can) await SB.store.look();
     if (soon) return due(SOON);                                       // something changed while looking
     due(can && (waiting.size || SB.store.unsure.size) ? AGAIN : Math.max(live.EVERY, (performance.now() - t0) * 5));

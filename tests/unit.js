@@ -3,7 +3,7 @@ const assert = require('assert');
 global.window = global;
 require('../js/util.js'); require('../js/biblio.js');
 global.SB.store = { ready: false, queueSave() {}, remove() {}, queueBib() {}, backupSoon() {}, disk: new Map(), diskBib: new Map() };
-require('../js/model.js'); require('../js/history.js'); require('../js/live.js');
+require('../js/model.js'); require('../js/history.js'); require('../js/live.js'); require('../js/zotero.js');
 const SB = global.SB;
 
 const note = { id: 'n-1', type: 'note', kind: 'quote', author: 'human', created: '2026-12-24T10:00:00.000Z', x: 20, y: -40, body: 'A list has\na beginning and an end. [@goody1977, p. 81: fig 2]' };

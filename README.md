@@ -44,11 +44,16 @@ browser's private storage (and copy it out to a folder later from Chrome/Edge).
 
 ## Zotero
 
-Sources use Zotero's own data: CSL JSON, the format Zotero exports and imports.
+Press **Bibliography → Sync with Zotero…** for a guide that walks you through it. Zotero does not let web pages talk to it, so it works through a file:
 
-1. In Zotero: **File → Export Library…** (or right-click a collection → Export). Format **CSL JSON**, **BibTeX** or **Better BibTeX**.
-2. In Second Brain: **Bibliography → Import Zotero export…**, or drop the file anywhere on the window. It is copied into `bibliography/` in your brain folder.
-3. To refresh, export again and import: a file with the same name replaces the old one, and a source already present from another file is not added twice.
+- **By itself.** Zotero's free plug-in [Better BibTeX](https://retorque.re/zotero-better-bibtex/) keeps an export up to date (format *Better CSL JSON*, box *Keep updated*).
+  Save it in the `bibliography` folder of your brain. What you add, correct or remove in Zotero then appears here some seconds later, or when you next open the page.
+- **By hand, without a plug-in.** Export as *CSL JSON* to the same place, and replace the file when something has changed.
+
+No login or key is needed. Zotero's file is never written to, and nothing is changed in Zotero. A source you remove there but cite here is kept in
+`second-brain.json`. If a source is here twice, the guide offers to join the two: your citations then use Zotero's key, and you can undo it.
+Zotero's notes, highlights and PDFs do not come across. This works whether the AI button is on or off.
+You can also import an export once: **Bibliography → Import Zotero export…**, or drop the file on the window.
 
 **Add a source…** works like Zotero's own form: an item type, then creators with separate last
 and first names — as many authors, editors, translators or directors as you need — then the
@@ -60,6 +65,24 @@ Citations are written exactly as Zotero and pandoc expect, `[@citekey, p. 42]` (
 into a formatted bibliography. With the [Better BibTeX](https://retorque.re/zotero-better-bibtex/)
 plug-in your citation keys match Zotero's and stay stable; export with *Keep updated* straight
 into `your-brain/bibliography/` and the bibliography follows your library.
+
+## Folder set-up
+
+Live notes, Zotero and one-click updates all depend on one thing: the app, your brain and the AI use **the same folder**, with everything directly in it.
+
+```
+Second Brain/
+├── index.html          ← open this in Chrome or Edge
+├── backup.json         ← your brain, in one file
+├── AI-GUIDE.md, CLAUDE.md, AGENTS.md, README.md, update.sh, update.ps1
+├── .claude/  .codex/   ← hidden on a Mac until you press Cmd+Shift+.
+├── css/  js/  docs/  tests/
+├── bibliography/       ← your sources' details, and Zotero's file
+└── sources/  notes/  questions/  connections/  hubs/   ← your own notes
+```
+
+`Second Brain/second-brain/index.html` would be one level too deep. The home screen shows this, the page tells you when the app is somewhere else than
+the folder you open, and *Settings → Folder set-up* checks everything: folder, AI instructions, live notes, updates and Zotero.
 
 ## Undo
 
@@ -115,7 +138,7 @@ without being given the folder, so the folder has to be opened once; after that 
 
 ## Updating
 
-When you open the page it looks on GitHub for a newer version, and again every six hours; *Settings → Check for an update* looks at once.
+When you open the page it looks on GitHub for a newer version, and again every hour; *Settings → Check for an update* looks at once.
 Press **Update now** and the page downloads the new version, checks every file, replaces the app's own files and reloads itself.
 `backup.json`, your notes, sources, `MY-INSTRUCTIONS.md` and any other file stay, and the backup is copied to `backup-before-update.json` first.
 If a file cannot be written, the old version is put back.
@@ -204,5 +227,5 @@ python3 -m http.server 8765
 node tests/smoke.js
 ```
 
-`folder.js` runs the app on a real folder: undo, an AI at work, and updating with one click. `update.js` runs the two update scripts on throwaway copies;
+`folder.js` runs the app on a real folder: undo, an AI at work, updating with one click, Zotero and the folder set-up. `update.js` runs the two update scripts on throwaway copies;
 give it the path to PowerShell to include `update.ps1`. Run `secrets.js` before every push: it looks for keys and private files, also in the history.

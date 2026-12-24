@@ -42,7 +42,8 @@ first long title word, lower-cased (`eco2009infinity`).
 
 ## Beside the data
 
-- `backup.json`: `{ app, format, saved, entities, view, bibliography, history }`. `history` holds the steps that can be undone and done again; each
+- `backup.json`: `{ app, format, saved, entities, view, bibliography, zotero, history }`. `zotero` names the bibliography files Zotero keeps up to date, which the app
+  never writes to. `history` holds the steps that can be undone and done again; each
   step lists, for every entity it touched, how it was before and after. An older backup without `history` opens as before.
 - `backup-damaged.json`, `backup-before-update.json`: copies set aside.
 - `looking-at.json`, written only while the AI button is on: `selected` (an id), `text`, `focus`, and `middle` (`x`, `y` of the centre of the view).

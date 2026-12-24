@@ -60,6 +60,8 @@ window.SB = window.SB || {};
     }
     return out;
   };
+  /* The same text with citation keys replaced: to is a Map from old key to new. */
+  SB.recite = (text, to) => String(text).replace(CITE, (m) => m.replace(/@([\w:.#$%&+?<>~\/-]*[\w])/g, (a, k) => (to.has(k) ? '@' + to.get(k) : a)));
   /* Text without its citation marks, for labels. */
   SB.plain = (text) => String(text || '').replace(CITE, '').replace(/\s+/g, ' ').replace(/\s([.,;:])/g, '$1').trim();
 

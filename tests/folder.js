@@ -1,10 +1,10 @@
 // The app opened as a file, on a real folder: node tests/folder.js [screenshot-dir]
-// 1: undo, reinstalling with only backup.json kept, work done while closed. 2: an AI at work in the folder. 3: updating with one click.
-// The parts run side by side, each in a browser and folder of its own; add 1, 2 or 3 to run just one.
+// 1: undo, reinstalling with only backup.json kept, work done while closed. 2: an AI at work in the folder. 3: updating with one click. 4: Zotero, and the folder set-up.
+// The parts run side by side, each in a browser and folder of its own; add 1, 2, 3 or 4 to run just one.
 // Folder access is bridged to a temporary folder, because a test cannot press the browser's permission prompt.
 const { chromium } = require('playwright');
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os');
-const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'second-brain-')), args = process.argv.slice(2), part = args.find((a) => /^[123]$/.test(a)), shots = args.find((a) => a !== part);
+const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'second-brain-')), args = process.argv.slice(2), part = args.find((a) => /^[1234]$/.test(a)), shots = args.find((a) => a !== part);
 const install = () => { for (const f of ['index.html', 'js', 'css']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true }); };
 const at = (p) => path.join(dir, ...p);
 const ops = {
@@ -21,14 +21,15 @@ const bridge = () => {
     getDirectoryHandle: async (n, o) => { const q = [...p, n]; if (!(await disk('exists', q, 'directory'))) { if (!o || !o.create) throw missing(); await disk('mkdir', q); } return folder(q, n); },
     getFileHandle: async (n, o) => { const q = [...p, n]; if (!(await disk('exists', q, 'file'))) { if (!o || !o.create) throw missing(); await disk('touch', q); } return file(q); },
     removeEntry: async (n) => { if (!(await disk('exists', [...p, n], 'file'))) throw missing(); await disk('rm', [...p, n]); },
+    keys: async function* () { for (const [n] of await disk('list', p)) yield n; },
     entries: async function* () { for (const [n, k] of await disk('list', p)) yield [n, k === 'file' ? file([...p, n]) : folder([...p, n], n)]; } });
   // Tells the page at once when a file changes, as the browser does for a real folder.
   window.FileSystemObserver = class { constructor(f) { this.f = f; } async observe() { window.fileChanged = (p) => this.f([{ relativePathComponents: p }]); } disconnect() { window.fileChanged = null; } };
   window.showDirectoryPicker = async () => folder([], 'my-brain');
 };
 if (!part) {
-  fs.rmSync(dir, { recursive: true }); let left = 3;
-  for (const n of ['1', '2', '3']) require('child_process').spawn(process.execPath, [__filename, n, ...args], { stdio: 'inherit' }).on('exit', (code) => { if (code !== 0) process.exitCode = 1; if (!--left && !process.exitCode) console.log('folder test passed'); });
+  fs.rmSync(dir, { recursive: true }); let left = 4;
+  for (const n of ['1', '2', '3', '4']) require('child_process').spawn(process.execPath, [__filename, n, ...args], { stdio: 'inherit' }).on('exit', (code) => { if (code !== 0) process.exitCode = 1; if (!--left && !process.exitCode) console.log('folder test passed'); });
 } else (async () => {
   const browser = await chromium.launch(), errors = []; let page;
   // GitHub, as the page sees it. `hub.key`: private, and opened only by that key.
@@ -164,6 +165,42 @@ if (!part) {
   assert(hub.sent.length && hub.sent.every((x) => x.startsWith('api.github.com ')), 'the key goes to one place'); await saved(); assert(!Object.values(tree()).some((x) => x.includes(hub.key)), 'and is in no file');
   await page.click('#dlg button:text-is("Forget the GitHub key")'); assert.strictEqual(await page.evaluate(() => SB.install.key()), ''); await page.click('#dlg button:text-is("Not now")'); assert.deepStrictEqual(await state(), data);
   
+  }
+  if (part === '4') {
+  const guide = async () => { await page.click('#btn-bib'); await page.locator('#dlg button', { hasText: /^(Sync with Zotero|Zotero: connected)/ }).click(); await page.waitForSelector('[data-zotero]'); }, close = async () => { while (await page.evaluate(() => document.querySelector('#dlg').open)) { await page.click('#dlg button:text-is("Close")'); await page.waitForTimeout(80); } };
+  const says = (re) => page.waitForFunction((x) => new RegExp(x).test(document.querySelector('[data-zotero]').textContent), re, { timeout: 9000 }).catch(async () => { throw new Error(re + ' expected: ' + await page.textContent('#dlg')); });
+  const csl = (key, title, family, year, more) => ({ id: key, 'citation-key': key, type: 'book', title, author: [{ family, given: 'X' }], issued: { 'date-parts': [[String(year)]] }, ...more }), exported = (xs) => write('bibliography', 'My Library.json', '[\n' + xs.map((x) => '  ' + JSON.stringify(x)).join(',\n') + '\n]\n');
+  const goody = await page.evaluate(() => { const s = SB.db.sources.get('goody1977domestication'); return { title: s.title, year: 1977 }; }), G = (t = goody.title) => csl('goodyDomestication1977', t, 'Goody', 1977), ong = csl('ongOrality1982', 'Orality and Literacy', 'Ong', 1982), eco = csl('ecoSign', 'A Theory of Semiotics', 'Eco', 1976), cites = (k) => page.evaluate((x) => SB.citing(x).length, k);
+  // The AI is off, and stays off: Zotero is followed all the same, a half-written file included. Its own work is not a step to undo.
+  await guide(); await says('Waiting for Zotero'); assert.match(await page.textContent('#dlg'), /my-brain”, then bibliography/); await shot('zotero-guide');
+  write('bibliography', 'solo1999.json', JSON.stringify([csl('solo1999', 'Solo', 'Solo', 1999)])); await page.waitForTimeout(1800); assert.strictEqual(await page.evaluate(() => SB.bib.linked.size), 0, 'a source written by an AI is not taken for a library'); fs.rmSync(file('bibliography', 'solo1999.json'));
+  const undo = await page.evaluate(() => SB.history.undo.length); write('bibliography', 'My Library.json', '[\n  {"id": "goo'); await page.waitForTimeout(300); exported([G(), ong, eco]);
+  await says('Connected: My Library.json · 3 sources'); assert.strictEqual(await page.textContent('#btn-ai'), 'AI: off'); await says('1 source is here twice'); await shot('zotero-connected');
+  assert.strictEqual(await page.evaluate(() => SB.history.undo.filter((s) => 'My Library.json' in s.bib).length), 0);
+  // Joining the two copies: citations take Zotero's key. One step, undone and done again.
+  const had = await cites('goody1977domestication'), pre = await state(), pbib = await page.evaluate(() => [...SB.bib.texts]); assert(had > 1);
+  await page.click('[data-zotero] button.primary'); await says('Your citations now use'); assert.deepStrictEqual([await cites('goodyDomestication1977'), await cites('goody1977domestication')], [had, 0]); await close(); await saved(); assert.match(read('notes', mine + '.md'), /@goodyDomestication1977, ch\. 5\]/);
+  assert(!(await page.evaluate(() => SB.db.sources.has('goody1977domestication')))); const post = await state(); await page.click('#btn-undo'); assert.deepStrictEqual(await state(), pre); assert.deepStrictEqual((await page.evaluate(() => [...SB.bib.texts])).sort(), pbib.sort()); await page.click('#btn-redo'); assert.deepStrictEqual(await state(), post); await saved();
+  // Corrected, added and removed in Zotero: seen here; what is cited here is kept. Its file is never written to.
+  exported([G('The Domestication (2nd ed.)'), eco, csl('new2020', 'New', 'New', 2020)]); await toast('From Zotero: 1 new, 1 changed, 1 removed\\.'); await saved(); assert.strictEqual(await page.evaluate(() => SB.db.sources.get('goodyDomestication1977').title), 'The Domestication (2nd ed.)');
+  exported([eco]); await toast('2 removed.*1 removed source is used here'); await saved(); assert(read('bibliography', 'second-brain.json').includes('goodyDomestication1977')); assert.strictEqual(await page.evaluate(() => SB.db.sources.get('goodyDomestication1977').title), 'The Domestication (2nd ed.)');
+  const theirs = read('bibliography', 'My Library.json'); await page.evaluate((i) => { SB.get(i).body += ' Mine.'; SB.touch(SB.get(i)); }, mine); await saved(); await page.click('#btn-undo'); await saved(); assert.strictEqual(read('bibliography', 'My Library.json'), theirs);
+  assert.strictEqual(await page.evaluate(() => SB.bib.zoteroLink(SB.db.sources.get('ecoSign'))), 'zotero://select/items/@ecoSign');
+  // Closed and opened again: still connected, caught up, and earlier steps can still be undone.
+  const steps = await page.evaluate(() => SB.history.undo.length); assert(steps > undo); await page.close(); exported([eco, ong]); await open(); await ready(); await toast('From Zotero: 1 new'); assert(await page.evaluate(() => SB.db.sources.has('ongOrality1982') && SB.bib.linked.has('My Library.json'))); assert.strictEqual(await page.evaluate(() => SB.history.undo.length), steps);
+  // Stop: the sources stay, and later exports are left alone.
+  await page.waitForTimeout(400); await guide(); await page.click('#dlg button:text-is("Stop syncing")'); await says('Stopped'); await close(); exported([]); await page.waitForTimeout(2200); assert(await page.evaluate(() => SB.db.sources.has('ongOrality1982')));
+
+  // The set-up. All in one folder: nothing to say. One level down, or elsewhere: said at once, with what to do.
+  const look = async () => { await page.click('#btn-store'); await page.click('#dlg button:text-is("Folder set-up")'); await page.waitForSelector('[data-setup]'); return page.textContent('[data-setup]'); };
+  for (const f of ['AI-GUIDE.md', 'CLAUDE.md']) fs.copyFileSync(path.join(root, f), at([f])); const t = await look(); assert.match(t, /✓App and brain in one folder[^]*✓The AI’s instructions[^]*✗Live notes[^]*✓Updates/); await page.click('#dlg button:text-is("Turn AI on")'); assert.match(await page.textContent('[data-setup]'), /✓Live notes/); await shot('setup-good'); await close();
+  await page.close(); fs.mkdirSync(at(['second-brain'])); for (const f of ['index.html', 'js', 'css']) fs.renameSync(at([f]), at(['second-brain', f]));
+  const outer = async () => { page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })).newPage(); await page.exposeFunction('disk', (op, ...a) => ops[op](...a)); await page.addInitScript(bridge); await page.route(/^https?:/, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: newest })); await page.goto('file://' + at(['second-brain', 'index.html'])); await page.evaluate(() => { SB.store.remember = async () => {}; }); };
+  await outer(); assert.match(await page.textContent('#w-tree'), /second-brain\/├── index\.html← open this[^]*backup\.json[^]*└── hubs\//); assert.match(await page.textContent('#w-steps'), /same top folder/); await shot('home'); await page.setViewportSize({ width: 390, height: 800 }); await shot('home-390'); await page.setViewportSize({ width: 1440, height: 900 });
+  await page.click('#w-folder'); await page.waitForSelector('[data-setup]'); assert.match(await page.textContent('[data-setup]'), /✗App and brain[^]*one level too deep: it is in “second-brain”, inside “my-brain”/); await shot('setup-wrong');
+  await page.click('#dlg .check input'); await close(); await page.click('#btn-store'); await page.click('#dlg button:text-is("Reload from disk")'); await page.waitForTimeout(900); assert(!(await page.evaluate(() => document.querySelector('#dlg').open)), 'unless told not to');
+  // When the browser no longer allows it, it says so instead of falling silent.
+  await page.evaluate(() => { SB.live.set(true); SB.store.root.keys = () => { throw new DOMException('no', 'NotAllowedError'); }; }); await toast('no longer lets this page into');
   }
   assert.deepStrictEqual(errors, []);
   await browser.close(); fs.rmSync(dir, { recursive: true });

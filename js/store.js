@@ -4,7 +4,7 @@
   const APP = 'second-brain', DIRS = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
   const LEGACY = ['cities', 'nodes', 'research', 'lists'];   // folders written by the first version
   const st = (SB.store = { root: null, kind: null, name: '', dirty: new Map(), bib: new Map(), chain: Promise.resolve(), timer: null, onStatus: () => {},
-    disk: new Map(), diskBib: new Map(), seen: new Map(), unsure: new Map(), onOutside: () => {} });   // what the files said when last read or written, and their time stamps
+    disk: new Map(), diskBib: new Map(), seen: new Map(), unsure: new Map(), onOutside: () => {}, onTrouble: () => {}, trouble: '', looked: 0 });   // what the files said when last read or written, and their time stamps
   const sub = (name) => st.root.getDirectoryHandle(name, { create: true });
   let looking = '';
   const BIB = /\.(json|bib|bibtex)$/i;
@@ -20,13 +20,13 @@
   st.browserRoot = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(APP, { create: true });
   st.open = (handle, kind) => {
     st.root = handle; st.kind = kind; st.name = kind === 'browser' ? 'Browser storage' : handle.name;
-    for (const m of [st.disk, st.diskBib, st.seen, st.unsure, st.dirty, st.bib]) m.clear(); looking = '';
+    for (const m of [st.disk, st.diskBib, st.seen, st.unsure, st.dirty, st.bib]) m.clear(); looking = ''; st.trouble = ''; st.looked = 0;
   };
 
   /* Everything in the folder that is new or different since it was last read or written.
      live: a file that cannot be read may still be half written, so it is only complained of when it stays as it is.
-     only: just these entities, checked before they are overwritten. A missing file is never taken for a deletion. */
-  st.pull = async (only, live) => {
+     only: just these entities, checked before they are overwritten. books: nothing but the bibliography files it says yes to. A missing file is never taken for a deletion. */
+  st.pull = async (only, live, books) => {
     const out = { files: [], bib: [], errors: [], bad: new Set(), partial: !!only };
     const each = async (dir, ok, fn) => {
       let d; try { d = await st.root.getDirectoryHandle(dir); } catch (e) { if (e.name === 'NotFoundError') return; throw e; }
@@ -46,12 +46,12 @@
       }));
     };
     try {
-      for (const type in DIRS) await each(DIRS[type], (n) => n.endsWith('.md') && (!only || only.has(n.slice(0, -3))), (name, text) => {
+      if (!books) for (const type in DIRS) await each(DIRS[type], (n) => n.endsWith('.md') && (!only || only.has(n.slice(0, -3))), (name, text) => {
         const id = name.slice(0, -3), raw = SB.live.read(text, id, type), now = SB.canon(raw), base = st.disk.get(id);
         if (live && !base && !SB.live.filled(raw)) throw new Error('it holds nothing yet');
         if (now !== base) { out.files.push({ id, raw, base }); st.disk.set(id, now); }
       });
-      if (!only) await each('bibliography', (n) => BIB.test(n), (name, text) => {
+      if (!only) await each('bibliography', (n) => BIB.test(n) && (!books || books(n)), (name, text) => {
         if (text === st.diskBib.get(name)) return;
         try { SB.bib.parseFile(name, text); } catch (e) { throw new Error('it is not a complete list of sources (' + e.message + ')'); }
         out.bib.push({ name, text, base: st.diskBib.get(name) }); st.diskBib.set(name, text);
@@ -64,9 +64,16 @@
     for (const f of r.files) { st.seen.delete(DIRS[f.raw.type] + '/' + f.id + '.md'); if (f.base) st.disk.set(f.id, f.base); else st.disk.delete(f.id); }
     for (const f of r.bib) { st.seen.delete('bibliography/' + f.name); if (f.base) st.diskBib.set(f.name, f.base); else st.diskBib.delete(f.name); }
   };
-  const takeIn = async (only, live) => { const r = await st.pull(only, live); try { st.onOutside(r); } catch (e) { forget(r); throw e; } };
+  const takeIn = async (only, live, books) => { const r = await st.pull(only, live, books); try { st.onOutside(r); } catch (e) { forget(r); throw e; } };
   /* Look for changes made by others, in turn with our own writing. */
-  st.look = () => (st.chain = st.chain.then(async () => { if (SB.live.on && st.ready && st.kind === 'folder') await takeIn(null, true); }).catch((e) => console.warn('Could not look at the folder', e)));
+  st.look = () => (st.chain = st.chain.then(async () => { if (!SB.live.follows()) return;
+    await st.root.keys().next();                                       // fails when the browser no longer lets us in
+    await takeIn(null, true, SB.live.on ? null : (n) => SB.zotero.waiting || SB.bib.linked.has(n)); st.looked = Date.now(); st.trouble = '';
+  }).catch((e) => {
+    console.warn('Could not look at the folder', e);
+    const t = e.name === 'NotAllowedError' ? 'The browser no longer lets this page into “' + st.name + '”.' : e.name === 'NotFoundError' ? 'The folder “' + st.name + '” was moved or renamed.' : 'Could not look at the folder: ' + e.message;
+    if (t !== st.trouble) { st.trouble = t; st.onTrouble(t, e.name === 'NotAllowedError'); }
+  }));
 
   /* ---- brains written by the first version ---- */
   st.isLegacy = async () => {
@@ -93,7 +100,7 @@
   st.ready = false;    // no backup is written while a brain is still loading, or a half-read one could replace a good one
   st.snapshot = () => JSON.stringify({ app: APP, format: 2, saved: new Date().toISOString(),
     entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }),
-    view: st.view || undefined, bibliography: [...SB.bib.texts].map(([name, text]) => ({ name, text })), history: SB.history.saved() }, null, 1);
+    view: st.view || undefined, bibliography: [...SB.bib.texts].map(([name, text]) => ({ name, text })), zotero: SB.bib.linked.size ? [...SB.bib.linked] : undefined, history: SB.history.saved() }, null, 1);
   /* Why a parsed backup is not one of ours, or null. */
   st.foreign = (b) => (b && b.app && b.app !== APP ? 'It holds a backup of another app (' + b.app + ').' : null);
   st.readBackup = async (root = st.root) => {

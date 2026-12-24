@@ -273,6 +273,7 @@
         if (!n) throw new Error('no references found (export from Zotero as CSL JSON or BibTeX)');
         let name = file.name.replace(/[^\w.\- ]/g, '_');
         if (!/\.(json|bib|bibtex)$/i.test(name)) name += /^\s*[\[{]/.test(text) ? '.json' : '.bib';
+        if (SB.bib.linked.has(name)) throw new Error('Zotero already keeps that file up to date here');
         SB.bib.texts.set(name, text);
         out.push(n + ' source' + (n === 1 ? '' : 's') + ' read from ' + file.name);
       } catch (err) { out.push('Could not import ' + file.name + ': ' + (err.message || err)); }
@@ -339,7 +340,7 @@
   }
   function citation(key, locator) {
     const s = SB.db.sources.get(key);
-    if (!s) return h('div', { class: 'cite' }, 'Not in the bibliography: ', h('code', {}, '@' + (key || '—')), '. Import the Zotero export that contains it.');
+    if (!s) return h('div', { class: 'cite' }, 'Not in the bibliography: ', h('code', {}, '@' + (key || '—')), '. Add it in Zotero if you sync with it, or import the export that contains it.');
     const f = SB.bib.full(s), z = SB.bib.zoteroLink(s), url = s.URL || (s.DOI && 'https://doi.org/' + s.DOI);
     return h('div', { class: 'cite' }, f.authors && f.authors + '. ', f.year + '. ', h('i', {}, f.title), '. ', f.tail && f.tail + '. ', locator && h('b', {}, locator),
       h('div', { class: 'row' }, h('code', {}, SB.citeMark(key, locator)), z && h('a', { href: z }, 'Open in Zotero'), url && h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Link')));
@@ -366,19 +367,19 @@
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => finish({ read: s._key }) }, reading.has(s._key) ? 'Show it on the map' : 'Put it on the map')));
         }));
         if (hits.length > 200) list.append(h('p', { class: 'muted' }, 'Showing the first 200 of ' + hits.length + '. Search to narrow.'));
-        if (!hits.length) list.append(h('p', { class: 'muted' }, all.length ? 'Nothing matches.' : 'Empty. In Zotero choose File → Export Library → CSL JSON (or BibTeX), then import that file here.'));
+        if (!hits.length) list.append(h('p', { class: 'muted' }, all.length ? 'Nothing matches.' : 'Empty. Press Sync with Zotero… to bring in your library, or add a source yourself.'));
         news.hidden = !lastImport; news.textContent = lastImport;
         files.replaceChildren(...SB.bib.files.map(({ name, used, total }) => h('span', { class: 'file', title: used < total ? (total - used) + ' already in another file' : '' },
           (name === SB.bib.LOCAL ? 'Added here' : name) + ' · ' + (used < total ? used + ' of ' + total : total),
-          h('button', { type: 'button', class: 'mini', title: 'Remove this file from the brain (notes that cite it are kept)', onclick: async () => {
+          SB.bib.linked.has(name) ? h('button', { type: 'button', class: 'mini', title: 'Kept up to date by Zotero. Click for more.', onclick: () => finish({ zotero: true }) }, '⟳ Zotero') : h('button', { type: 'button', class: 'mini', title: 'Remove this file from the brain (notes that cite it are kept)', onclick: async () => {
             if (!window.confirm('Remove ' + name + ' from this brain? Notes that cite its sources are kept, and you can undo it.')) return;
             SB.bib.drop(name); refresh(); renderPanel(); render();
           } }, '×'))));
       }
       bibRender = render; render();
       setTimeout(() => input.focus(), 0);
-      return h('div', {}, title, h('p', { class: 'muted' }, choose ? 'Pick a source.' : 'Your Zotero exports. Click a source to see it and put it on the map. Importing a file with the same name replaces the old one; you can also drop a file anywhere on the window.'),
-        input, news, list, files, h('div', { class: 'row end' }, h('button', { type: 'button', onclick: () => $('#file').click() }, 'Import Zotero export…'),
+      return h('div', {}, title, h('p', { class: 'muted' }, choose ? 'Pick a source.' : 'Click a source to see it and put it on the map. You can also drop a Zotero export anywhere on the window; one with the same name replaces the old one.'),
+        input, news, list, files, h('div', { class: 'row end' }, h('button', { type: 'button', class: SB.bib.linked.size ? '' : 'primary', onclick: () => finish({ zotero: true }) }, SB.bib.linked.size ? 'Zotero: connected' : 'Sync with Zotero…'), h('button', { type: 'button', onclick: () => $('#file').click() }, 'Import Zotero export…'),
           h('button', { type: 'button', onclick: () => finish({ manual: true }) }, 'Add a source…'), h('button', { type: 'button', class: 'ghost', onclick: () => finish(null) }, 'Close')));
     }).finally(() => { bibRender = null; });
   }
@@ -386,6 +387,7 @@
     for (;;) {
       const r = await bibDialog(true);
       if (r && r.manual) { const k = await manualSource(); if (k) return k; continue; }
+      if (r && r.zotero) { await SB.zotero.guide(); continue; }
       return typeof r === 'string' ? r : null;
     }
   }
@@ -395,6 +397,7 @@
       if (!r) return;
       if (r.read) { const s = SB.sourceEnt(r.read); if (s) return goTo(s); return settle(placeSource(r.read)); }
       if (r.manual) await manualSource();
+      if (r.zotero) await SB.zotero.guide();
     }
   }
 
@@ -517,9 +520,11 @@
     map.flash(here);
     if (last && !S.connect && !S.pick && i < 0 && !$('#dlg').open) map.show(last);
     if (bibRender && done.bib) bibRender();
+    if (SB.zotero.onChange && done.bib) SB.zotero.onChange();
     if (done.errors.length) toast(done.errors.slice(0, 3).join(' '));
     else if (done.ids.length && !here.length) toast('Written by an AI, and hidden just now: ' + (done.label || 'a new thing') + '.', () => { S.showAI = true; refresh(); noteView(); map.show(done.ids[0]); map.flash(done.ids); }, 'Show');
-    else if (done.label) toast('From the folder — ' + done.label + '.', true);
+    else if (done.label) toast('From the folder — ' + done.label + '. ' + done.zotero, true);
+    else if (done.zotero) toast(done.zotero);
   }
 
   /* The AI is a program of its own, Claude Code or Codex, signed in to by whoever uses it. This page never sees that login:
@@ -585,7 +590,8 @@
     if (SB.store.ready) await SB.store.flush();
     clearTimeout(viewTimer); clearTimeout(lookTimer); SB.store.ready = false;
     SB.store.open(handle, kind); SB.store.remember({ kind, handle: kind === 'folder' ? handle : null });
-    SB.live.reset(); SB.db.ents = new Map(); SB.bib.texts = new Map();
+    SB.live.reset(); SB.db.ents = new Map(); SB.bib.texts = new Map(); SB.bib.linked.clear(); SB.db.sources.clear();
+    for (const n of (backup && Array.isArray(backup.zotero) && backup.zotero) || []) if (typeof n === 'string' && n !== SB.bib.LOCAL) SB.bib.linked.add(n);
     const old = await SB.store.isLegacy(), loaded = old ? await SB.store.loadLegacy() : null, read = await SB.store.pull();
     const dead = read.files.filter((f) => f.raw.deleted === true), kept = (backup && !backup.damaged && backup.entities) || [], put = (e) => SB.db.ents.set(e.id, e);
     if (old) SB.migrate(loaded).forEach(put);                                 // a brain from the first version: rewritten in the flat format below
@@ -598,7 +604,9 @@
     const news = before.size > 0 && !old && (read.files.some((f) => !before.has(f.id) || (SB.canon(before.get(f.id)) !== SB.canon(f.raw) && !took.ents.includes(before.get(f.id)))) || dead.length > 0);
     if (before.size) { SB.db.ents = before; SB.bib.texts = new Map((backup.bibliography || []).map((f) => [f.name, f.text])); }
     SB.history.begin(backup && backup.history);
+    SB.bib.load(); const was = SB.zotero.state();
     SB.db.ents = ents; SB.bib.texts = texts; SB.bib.load();
+    const zotero = was.size ? SB.zotero.after(was) : '';                      // what Zotero did while this page was closed
     // A file with a mistake in it stays as it is, for whoever made the mistake to correct; the map shows what the backup has.
     const fine = (dir, name, base) => !read.bad.has(dir + '/' + name) || (base(), false), DIR = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
     for (const e of old ? ents.values() : took.ents) if (fine(DIR[e.type], e.id + '.md', () => SB.store.disk.set(e.id, SB.canon(e)))) SB.store.queueSave(e);
@@ -615,8 +623,9 @@
     if (old) { const now = Object.values(DIR); for (const e of loaded) if (!now.includes(e._dir) || !SB.db.ents.has(e.id)) SB.store.removeLegacy(e._dir, e.id); }
     if (backup && backup.damaged) toast('backup.json could not be read. It was kept as backup-damaged.json and a new one was built from your files.');
     else if (wrong.length) toast(wrong.slice(0, 3).join(' '));
-    else if (took.ents.length + took.bib.length) toast('Restored ' + (took.ents.length + took.bib.length) + ' item' + (took.ents.length + took.bib.length === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '.');
-    else if (news) toast('Files were changed while this page was closed. Those changes are on the map now.', true);
+    else if (took.ents.length + took.bib.length) toast('Restored ' + (took.ents.length + took.bib.length) + ' item' + (took.ents.length + took.bib.length === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '. ' + zotero);
+    else if (news) toast('Files were changed while this page was closed. Those changes are on the map now. ' + zotero, true);
+    else if (zotero) toast(zotero);
     $('#welcome').hidden = true;
     $('#btn-store').title = 'Settings, backups and updates. Kept in: ' + SB.store.name;
     S.cams = {}; S.routed = false; S.sel = null; S.showAI = true;
@@ -626,7 +635,7 @@
       if (view.cam && view.cam.k > 0 && isFinite(view.cam.x + view.cam.y + view.cam.k)) S.cams[f || 'universe'] = view.cam;
       history.replaceState(null, '', f ? '#/f/' + f : '#/');
     }
-    route(); SB.live.kick();
+    route(); SB.live.kick(); SB.setup.check().catch((e) => console.warn(e));
   }
   const openFolder = async () => { try { await start(await SB.store.pickFolder(), 'folder'); } catch (e) { if (e.name !== 'AbortError') toast('Could not open that folder: ' + e.message); } };
   const openBrowser = async () => start(await SB.store.browserRoot(), 'browser');
@@ -634,11 +643,13 @@
     const browser = SB.store.kind === 'browser', folder = SB.store.canPickFolder();
     const r = await SB.ui.pick('Settings', [], { empty: 'Kept in: ' + SB.store.name + '. ' + (browser
       ? 'Stored privately inside this browser. Copy it to a folder to get the Markdown files.' : 'Every source, note, question, connection and hub is a Markdown file in this folder. Changes made to the files by another program, such as an AI, appear here by themselves while the AI button is on.'),
-      actions: [folder && ['Open another folder…', 'folder'], !browser && ['Use browser storage', 'browser'], folder && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload'], ['Check for an update', 'update']].filter(Boolean),
+      actions: [folder && ['Open another folder…', 'folder'], !browser && ['Use browser storage', 'browser'], folder && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload'], ['Folder set-up', 'setup'], ['Sync with Zotero…', 'zotero'], ['Check for an update', 'update']].filter(Boolean),
       message: 'A complete copy is kept in ' + SB.store.BACKUP + (browser ? ' inside this storage; download it to keep it safe.' : ' in this folder and rewritten after every change. If the other files go missing, they are rebuilt from it the next time you open the folder.') });
     if (!r || !r.action) return;
     await SB.store.flush();
     if (r.action === 'update') return SB.update.check(true);
+    if (r.action === 'zotero') return SB.zotero.guide();
+    if (r.action === 'setup') return SB.setup.guide();
     if (r.action === 'folder') openFolder();
     if (r.action === 'browser') openBrowser();
     if (r.action === 'reload') start(SB.store.root, SB.store.kind);
@@ -657,7 +668,8 @@
     $('#search').addEventListener('input', search);
     $('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('#results .item'); b && b.click(); } if (e.key === 'Escape') { e.target.value = ''; search(); e.target.blur(); } });
     $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = settings; $('#btn-ai').onclick = toggleAI; $('#btn-undo').onclick = () => step(-1); $('#btn-redo').onclick = () => step(1);
-    SB.store.onOutside = outside; SB.live.start(); aiButton(); SB.update.start();
+    SB.store.onOutside = outside; SB.setup.home();
+    SB.store.onTrouble = (t, ask) => toast(t + ' New notes cannot appear until this is put right.', ask ? async () => { if ((await SB.store.root.requestPermission({ mode: 'readwrite' })) === 'granted') { toast('Thank you. The folder is followed again.'); SB.live.kick(); } } : SB.setup.guide, ask ? 'Allow it' : 'What to do'); SB.live.start(); aiButton(); SB.update.start();
     SB.history.onChange = () => { if (SB.store.ready) chrome(); };
     $('#z-in').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1.35); $('#z-out').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1 / 1.35); $('#z-fit').onclick = () => map.fit(true);
     $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); noteView(); };
@@ -704,6 +716,6 @@
       b.onclick = async () => { try { if ((await last.handle.requestPermission({ mode: 'readwrite' })) === 'granted') await start(last.handle, 'folder'); } catch (e) { toast('That folder could not be opened (moved or renamed?). Choose it again below.'); } };
     }
   }
-  SB.app = { toast, refresh, renderPanel, goTo, focusOn };
+  SB.app = { toast, refresh, renderPanel, goTo, focusOn, openFolder, aiOn: () => { SB.live.set(true); aiButton(); noteView(); } };
   window.addEventListener('DOMContentLoaded', boot);
 })(window.SB);

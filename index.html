@@ -50,7 +50,8 @@
     <button id="w-folder" class="primary">Open or create a brain folder</button>
     <button id="w-browser">Try it in this browser’s private storage</button>
   </div>
-  <small id="w-note" class="muted">Pick the folder that holds index.html to keep everything together, or any other folder. A complete <b>backup.json</b> is kept in it and rewritten after every change; if your files go missing, the brain is rebuilt from it.</small>
+  <div class="home"><div><ol id="w-steps" class="steps"></ol><p id="w-where" class="path"></p></div><div id="w-tree"></div></div>
+  <small id="w-note" class="muted">A complete <b>backup.json</b> is kept in the folder and rewritten after every change; if your files go missing, the brain is rebuilt from it. Settings → Folder set-up checks all of this for you.</small>
 </section>
 
 <dialog id="dlg"></dialog>
@@ -68,9 +69,11 @@
 <script src="js/history.js"></script>
 <script src="js/live.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/zotero.js"></script>
 <script src="js/example.js"></script>
 <script src="js/install.js"></script>
 <script src="js/update.js"></script>
+<script src="js/setup.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
