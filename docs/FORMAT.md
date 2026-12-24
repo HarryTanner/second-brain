@@ -4,8 +4,9 @@ Each entity is one Markdown file: a front-matter block of `key: value` lines, th
 Values are either a plain string or JSON (`["a","b"]`, `"quoted: string"`, `12`), which keeps
 the block valid YAML. The file name is the `id` plus `.md`.
 
-Files may be written by other programs while the app is open; it reads them within a few seconds.
-`author` must be set by whoever writes the file; `id` must equal the file name.
+Files may be written by other programs while the app is open and its AI button is on. `id` must equal the file name, every value stands on
+one line, and a new file must say who wrote it in `author`. If something is wrong the file is left alone and the page says what.
+`deleted: true` in the front matter deletes the thing (it can be undone); removing the file does not.
 
 Common fields: `id`, `type`, `author` (`human`, or `ai` / `ai:<name>`), optional `agent`,
 `created`, `modified`, and `x`, `y` (its place on the map; assigned automatically if missing).
@@ -38,3 +39,11 @@ thread to the `source` entity with that `key`, if one is on the map.
 `second-brain.json` holds sources added in the app, as CSL JSON. The citation key is
 `citation-key` when present (Better BibTeX), else a plain-string `id`, else author + year +
 first long title word, lower-cased (`eco2009infinity`).
+
+## Beside the data
+
+- `backup.json`: `{ app, format, saved, entities, view, bibliography, history }`. `history` holds the steps that can be undone and done again; each
+  step lists, for every entity it touched, how it was before and after. An older backup without `history` opens as before.
+- `backup-damaged.json`, `backup-before-update.json`: copies set aside.
+- `looking-at.json`, written only while the AI button is on: `selected` (an id), `text`, `focus`, and `middle` (`x`, `y` of the centre of the view).
+- `js/version.js`: `number` and `news`. The page reads the copy on GitHub as text and never runs it.
