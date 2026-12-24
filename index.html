@@ -46,10 +46,11 @@
     <button id="w-folder" class="primary">Open or create a brain folder</button>
     <button id="w-browser">Try it in this browser’s private storage</button>
   </div>
-  <small id="w-note" class="muted">Pick an empty folder to start a new brain, or the folder of an existing one.</small>
+  <small id="w-note" class="muted">Pick the folder that holds index.html to keep everything together, or any other folder. A complete <b>backup.json</b> is kept in it and rewritten after every change; if your files go missing, the brain is rebuilt from it.</small>
 </section>
 
 <dialog id="dlg"></dialog>
+<input id="backupfile" type="file" accept=".json" hidden>
 <input id="file" type="file" accept=".json,.bib,.bibtex,.txt" multiple hidden>
 
 <script src="js/util.js"></script>

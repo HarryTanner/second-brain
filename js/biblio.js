@@ -62,7 +62,7 @@
     const m = /\d{4}/.exec(d.raw || d.literal || '');
     return m ? m[0] : 'n.d.';
   };
-  const people = (s) => (s.author && s.author.length ? s.author : s.editor && s.editor.length ? s.editor : s.director || []);
+  const people = (s) => (s.author && s.author.length ? s.author : s.editor && s.editor.length ? s.editor : s.director || s.translator || s.contributor || []);
   const fam = (p) => p.family || p.literal || p.given || '';
 
   /* "Goody 1977" */
@@ -77,7 +77,9 @@
     const p = people(s).map((a, i) => (a.literal ? a.literal : i === 0 ? [a.family, a.given].filter(Boolean).join(', ') : [a.given, a.family].filter(Boolean).join(' ')));
     const authors = p.length > 1 ? p.slice(0, -1).join(', ') + ' and ' + p[p.length - 1] : p[0] || '';
     const tail = [];
-    if (s['container-title']) tail.push(s['container-title'] + (s.volume ? ' ' + s.volume : '') + (s.issue ? ' (' + s.issue + ')' : '') + (s.page ? ': ' + s.page : ''));
+    const eds = s.author && s.author.length && s.editor && s.editor.length ? s.editor.map((a) => a.literal || [a.given, a.family].filter(Boolean).join(' ')) : [];
+    if (eds.length) tail.push('Edited by ' + (eds.length > 1 ? eds.slice(0, -1).join(', ') + ' and ' + eds[eds.length - 1] : eds[0]));
+    if (s['container-title']) tail.unshift(s['container-title'] + (s.volume ? ' ' + s.volume : '') + (s.issue ? ' (' + s.issue + ')' : '') + (s.page ? ': ' + s.page : ''));
     if (s.publisher) tail.push((s['publisher-place'] ? s['publisher-place'] + ': ' : '') + s.publisher);
     return { authors, year: bib.year(s), title: s.title || 'Untitled', tail: tail.join('. ') };
   };

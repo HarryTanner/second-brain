@@ -49,8 +49,9 @@ Sources use Zotero's own data: CSL JSON, the format Zotero exports and imports.
 2. In Second Brain: **Bibliography → Import Zotero export…**, or drop the file anywhere on the window. It is copied into `bibliography/` in your brain folder.
 3. To refresh, export again and import: a file with the same name replaces the old one, and a source already present from another file is not added twice.
 
-**Add a source…** lets you paste a reference from Zotero (BibTeX or CSL JSON) or fill in
-Zotero's fields by hand. These are kept in `bibliography/second-brain.json`, itself a CSL JSON
+**Add a source…** works like Zotero's own form: an item type, then creators with separate last
+and first names — as many authors, editors, translators or directors as you need — then the
+item's fields. You can also paste a reference from Zotero (BibTeX or CSL JSON). These are kept in `bibliography/second-brain.json`, itself a CSL JSON
 file that Zotero can import, so the two bibliographies combine in either direction.
 
 Citations are written exactly as Zotero and pandoc expect, `[@citekey, p. 42]` (several at once:
@@ -58,6 +59,20 @@ Citations are written exactly as Zotero and pandoc expect, `[@citekey, p. 42]` (
 into a formatted bibliography. With the [Better BibTeX](https://retorque.re/zotero-better-bibtex/)
 plug-in your citation keys match Zotero's and stay stable; export with *Keep updated* straight
 into `your-brain/bibliography/` and the bibliography follows your library.
+
+## Backup
+
+Your brain folder always contains **`backup.json`**: one file holding every source, note,
+question, connection and hub, plus the bibliography. It is rewritten after every change.
+
+- If you pick the folder that holds `index.html` as your brain folder, `backup.json` sits right beside `index.html`.
+- **Files missing?** If the other files are deleted (for example when you replace the app's files with a new version) but `backup.json` is still there, everything is rebuilt from it the next time you open the folder.
+- **Backup updated?** If you copy in a newer `backup.json`, anything in it that is newer than the files replaces them.
+- **No backup?** It is built from scratch from the files.
+
+The storage button (top right) can also **Download a backup** and **Restore from a backup file…**.
+A browser will not let a page write beside its own `index.html` without being given the folder,
+so the folder has to be opened once; after that it is automatic.
 
 ## Your data is plain Markdown
 
@@ -69,6 +84,7 @@ my-brain/
   connections/   what joins two or more things, and the idea
   hubs/          a labelled group
   bibliography/  Zotero exports (.json / .bib) and second-brain.json
+  backup.json    everything above in one file
 ```
 
 A note looks like this:

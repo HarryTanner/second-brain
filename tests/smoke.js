@@ -100,10 +100,25 @@ const shots = process.argv[2];
   await page.fill('#dlg textarea', '@book{mcluhan1962gutenberg, title={The Gutenberg Galaxy}, author={McLuhan, Marshall}, year={1962}, publisher={University of Toronto Press}}');
   await submit();
   await page.waitForFunction(() => SB.db.sources.has('mcluhan1962gutenberg'));
-  await page.fill('#dlg input[type=search]', 'literacy');
-  assert.strictEqual(await page.locator('#dlg .picklist .item').count(), 2, 'search narrows the list');
+  // …and one filled in as in Zotero: two authors and an editor, last and first names apart.
+  await page.click('#dlg button:has-text("Add a source")');
+  await page.selectOption('#dlg select >> nth=0', 'chapter');
+  await page.fill('#dlg [data-f=title]', 'The Consequences of Lists');
+  await page.fill('#dlg .creator >> nth=0 >> [data-c=last]', 'Goody'); await page.fill('#dlg .creator >> nth=0 >> [data-c=first]', 'Jack');
+  await page.click('#dlg .creator >> nth=0 >> button[title^="Add another"]');
+  await page.fill('#dlg .creator >> nth=1 >> [data-c=last]', 'Watt'); await page.fill('#dlg .creator >> nth=1 >> [data-c=first]', 'Ian');
+  await page.click('#dlg .creator >> nth=1 >> button[title^="Add another"]');
+  await page.selectOption('#dlg .creator >> nth=2 >> select', 'editor');
+  await page.fill('#dlg .creator >> nth=2 >> [data-c=last]', 'Ong'); await page.fill('#dlg .creator >> nth=2 >> [data-c=first]', 'Walter J.');
+  await page.fill('#dlg [data-f=issued]', '1968'); await page.fill('#dlg [data-f=container-title]', 'Literacy in Traditional Societies'); await page.fill('#dlg [data-f=page]', '27-68');
+  await submit();
+  await page.waitForFunction(() => SB.db.sources.has('goody1968consequences'));
+  assert.deepStrictEqual(await page.evaluate(() => { const c = SB.db.sources.get('goody1968consequences'); return [c.type, c.author, c.editor, c.issued, SB.bib.short(c)]; }),
+    ['chapter', [{ family: 'Goody', given: 'Jack' }, { family: 'Watt', given: 'Ian' }], [{ family: 'Ong', given: 'Walter J.' }], { 'date-parts': [[1968]] }, 'Goody & Watt 1968'], 'creators are kept as separate names');
+  await page.fill('#dlg input[type=search]', 'orality');
+  assert.strictEqual(await page.locator('#dlg .picklist .item').count(), 1, 'search narrows the list');
   await shot('4-bibliography');
-  await page.click('#dlg .picklist .item >> nth=1');
+  await page.click('#dlg .picklist .item >> nth=0');
   await page.click('#dlg .src-open button.primary');
   const ong = await page.evaluate(() => { const s = SB.sourceEnt('ong1982orality'); return s && { sel: SB.state.sel === s.id, onMap: SB.map.byId.has(s.id), zotero: SB.bib.zoteroLink(SB.db.sources.get(s.key)) }; });
   assert.deepStrictEqual(ong, { sel: true, onMap: true, zotero: 'zotero://select/library/items/ABCD2345' }, 'a source from the bibliography goes on the map');
@@ -128,11 +143,40 @@ const shots = process.argv[2];
   await page.evaluate(() => SB.store.flush());
   const snapshot = await page.evaluate(() => SB.db.ents.size);
   await page.reload();
-  await page.waitForFunction(() => window.SB && SB.all('hub').length === 3 && SB.db.sources.size === 7);
+  await page.waitForFunction(() => window.SB && SB.all('hub').length === 3 && SB.db.sources.size === 8);
   assert.strictEqual(await page.evaluate(() => SB.db.ents.size), snapshot, 'all entities reloaded');
-  assert.strictEqual(await page.evaluate(() => SB.db.sources.size), 7, 'bibliography reloaded');
+  assert.strictEqual(await page.evaluate(() => SB.db.sources.size), 8, 'bibliography reloaded');
   const file = await page.evaluate(async (id) => { const d = await SB.store.root.getDirectoryHandle('notes'); return (await (await d.getFileHandle(id + '.md')).getFile()).text(); }, n);
   assert(file.includes('[@goody1977domestication, p. 81]') && !/^source:/m.test(file), 'note file carries its citation inline');
+
+  // Backup: backup.json mirrors the brain; delete every other file and the brain is rebuilt from it.
+  const wipe = () => page.evaluate(async () => { await SB.store.flush(); for (const d of ['sources', 'notes', 'questions', 'connections', 'hubs', 'bibliography']) await SB.store.root.removeEntry(d, { recursive: true }); });
+  const backup = await page.evaluate(async () => { await SB.store.flush(); return SB.store.readBackup(); });
+  assert.deepStrictEqual([backup.entities.length, backup.bibliography.length > 2], [snapshot, true], 'backup.json holds everything');
+  await wipe();
+  await page.reload();
+  await page.waitForFunction((n) => window.SB && SB.db.ents.size === n && SB.db.sources.size === 8, snapshot);
+  await page.waitForTimeout(500);
+  assert.strictEqual(await page.evaluate(async () => { let n = 0; for await (const _ of (await SB.store.root.getDirectoryHandle('notes')).entries()) n++; return n; }), await count('note'), 'note files were rebuilt');
+  // No backup at all: it is built from scratch from the files.
+  await page.evaluate(async () => { await SB.store.flush(); await SB.store.root.removeEntry('backup.json'); });
+  await page.reload();
+  await page.waitForFunction((n) => window.SB && SB.db.ents.size === n, snapshot);
+  await page.waitForFunction(async () => !!(await SB.store.readBackup()));
+  // A newer backup copied in wins over older files; a deletion is not undone by the backup.
+  await page.evaluate(async (id) => {
+    await SB.store.flush(); const b = await SB.store.readBackup(); const e = b.entities.find((x) => x.id === id);
+    e.body = 'Edited elsewhere.'; e.modified = '2999-01-01T00:00:00.000Z';
+    const w = await (await SB.store.root.getFileHandle('backup.json')).createWritable(); await w.write(JSON.stringify(b)); await w.close();
+  }, n);
+  await page.reload();
+  await page.waitForFunction((id) => window.SB && SB.get(id) && SB.get(id).body === 'Edited elsewhere.', n);
+  await page.waitForTimeout(500);
+  await page.evaluate(async (id) => { SB.destroy(SB.get(id)); await new Promise((r) => setTimeout(r, 600)); await SB.store.flush(); }, n);
+  await page.reload();
+  await page.waitForFunction((k) => window.SB && SB.db.ents.size === k - 1, snapshot);
+  await page.waitForTimeout(500);
+  assert.strictEqual(await page.evaluate((id) => !!SB.get(id), n), false, 'a deleted note stays deleted');
   if (shots) console.log(file);
   assert.deepStrictEqual(errors, [], 'no console errors');
   await browser.close();

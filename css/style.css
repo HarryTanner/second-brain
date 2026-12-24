@@ -73,3 +73,5 @@ dialog input[type=search] { margin-top:4px; }
 .picklist.short { max-height:170px; margin:6px 0; } .f > .cite, .f .cite { margin-top:4px; }
 .g.hub { font-weight:300; letter-spacing:.2em; color:#8fb8ff; } .chip.t-connection::before { content:'◆ '; color:var(--gold); } .chip.t-source::before { content:'▭ '; } .chip.t-hub::before { content:'✺ '; }
 .refs .cite { margin-top:8px; } .conn .chip { margin-bottom:2px; } dialog form .f { margin:8px 0; }
+.creator select { flex:none; } .creator input[type=text] { min-width:0; } .creator .one { display:flex; align-items:center; gap:3px; color:var(--dim); font-size:11px; } .creator input[type=checkbox] { width:auto; }
+.creators .creator { margin-bottom:5px; } .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; } dialog:has(.creators) { width:min(640px,94vw); }

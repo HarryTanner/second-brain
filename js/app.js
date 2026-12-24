@@ -259,26 +259,61 @@
     lastImport = out.join(' · ') + '. ' + SB.db.sources.size + ' in the bibliography.';
     refresh(); renderPanel(); if (bibRender) bibRender(); else toast(lastImport);
   }
-  /* Add a source by hand, in Zotero's own terms (stored as CSL JSON, which Zotero imports directly). */
-  async function manualSource() {
-    const v = await SB.ui.form('Add a source', [
-      { name: 'paste', label: 'Paste a reference from Zotero (BibTeX or CSL JSON)…', type: 'textarea', rows: 3, placeholder: '@book{…}   or   [{"type":"book", …}]' },
-      { name: 'type', label: '…or fill it in. Item type', type: 'select', options: [['book', 'Book'], ['article-journal', 'Journal article'], ['chapter', 'Book section'], ['thesis', 'Thesis'], ['report', 'Report'],
-        ['article-newspaper', 'Newspaper article'], ['webpage', 'Web page'], ['motion_picture', 'Film'], ['broadcast', 'TV / radio broadcast'], ['song', 'Audio recording'], ['manuscript', 'Manuscript'], ['document', 'Document']] },
-      { name: 'title', label: 'Title' }, { name: 'author', label: 'Author(s)', placeholder: 'Family, Given and Family, Given' }, { name: 'editor', label: 'Editor(s)' },
-      { name: 'year', label: 'Date', placeholder: '1977' }, { name: 'container', label: 'Publication / book title' }, { name: 'volume', label: 'Volume' }, { name: 'issue', label: 'Issue' }, { name: 'page', label: 'Pages' },
-      { name: 'publisher', label: 'Publisher' }, { name: 'place', label: 'Place' }, { name: 'DOI', label: 'DOI' }, { name: 'ISBN', label: 'ISBN' }, { name: 'URL', label: 'URL' }], 'Add source',
-      'Saved in your brain as bibliography/second-brain.json, which Zotero can import (File → Import).');
-    if (!v) return null;
-    try {
-      if (v.paste) { const items = SB.bib.parseFile('pasted', v.paste); if (!items.length) throw new Error('No reference found in what you pasted.'); return await SB.bib.addManual(items); }
-      if (!v.title) throw new Error('A source needs at least a title.');
-      const csl = { type: v.type, title: v.title, author: SB.bib.names(v.author), editor: SB.bib.names(v.editor) };
-      const y = /\d{4}/.exec(v.year); if (y) csl.issued = { 'date-parts': [[Number(y[0])]] }; else if (v.year) csl.issued = { raw: v.year };
-      for (const [k, f] of [['container-title', 'container'], ['volume', 'volume'], ['issue', 'issue'], ['page', 'page'], ['publisher', 'publisher'], ['publisher-place', 'place'], ['DOI', 'DOI'], ['ISBN', 'ISBN'], ['URL', 'URL']]) if (v[f]) csl[k] = v[f];
-      for (const k of ['author', 'editor']) if (!csl[k].length) delete csl[k];
-      return await SB.bib.addManual([csl]);
-    } catch (err) { await SB.ui.info('Could not add that source', h('p', { class: 'muted' }, String(err.message || err))); return null; }
+  /* Add a source the way Zotero does: an item type, creators as separate last / first names (any number
+     of authors, editors…), then the item's fields. Stored as CSL JSON, which Zotero imports directly. */
+  const ITEM_TYPES = [['book', 'Book'], ['article-journal', 'Journal Article'], ['chapter', 'Book Section'], ['thesis', 'Thesis'], ['report', 'Report'], ['article-newspaper', 'Newspaper Article'],
+    ['article-magazine', 'Magazine Article'], ['paper-conference', 'Conference Paper'], ['webpage', 'Web Page'], ['motion_picture', 'Film'], ['broadcast', 'TV / Radio Broadcast'], ['song', 'Audio Recording'],
+    ['manuscript', 'Manuscript'], ['document', 'Document']];
+  const CREATORS = [['author', 'Author'], ['editor', 'Editor'], ['translator', 'Translator'], ['director', 'Director'], ['contributor', 'Contributor']];
+  const SRC_FIELDS = [['issued', 'Date', '1977 or 1977-05-01'], ['container-title', 'Publication / Book Title'], ['volume', 'Volume'], ['issue', 'Issue'], ['page', 'Pages'], ['edition', 'Edition'],
+    ['publisher', 'Publisher'], ['publisher-place', 'Place'], ['DOI', 'DOI'], ['ISBN', 'ISBN'], ['URL', 'URL']];
+  function manualSource() {
+    return SB.ui.custom((finish) => {
+      const type = h('select', {}, ITEM_TYPES.map(([v, l]) => h('option', { value: v }, l)));
+      const title = h('input', { type: 'text', autocomplete: 'off', 'data-f': 'title' });
+      const people = h('div', { class: 'creators' }), err = h('p', { class: 'news', hidden: true });
+      const addCreator = (role) => {
+        const one = h('input', { type: 'checkbox', title: 'A single name, such as an institution' });
+        const last = h('input', { type: 'text', placeholder: 'Last name', autocomplete: 'off', 'data-c': 'last' }), first = h('input', { type: 'text', placeholder: 'First name', autocomplete: 'off', 'data-c': 'first' });
+        one.onchange = () => { first.hidden = one.checked; last.placeholder = one.checked ? 'Name' : 'Last name'; };
+        const row = h('div', { class: 'row tight creator' }, h('select', { 'data-c': 'role' }, CREATORS.map(([v, l]) => h('option', { value: v, selected: v === role }, l))), last, first,
+          h('label', { class: 'one', title: 'One field only, for an institution or a single name' }, one, 'one field'),
+          h('button', { type: 'button', class: 'mini', title: 'Remove', onclick: () => { row.remove(); if (!people.children.length) addCreator('author'); } }, '−'),
+          h('button', { type: 'button', class: 'mini', title: 'Add another creator', onclick: () => addCreator(row.querySelector('select').value, row) }, '+'));
+        row._get = () => ({ role: row.querySelector('select').value, last: last.value.trim(), first: one.checked ? '' : first.value.trim(), single: one.checked });
+        people.append(row); if (people.children.length > 1) last.focus();
+      };
+      addCreator('author');
+      const inputs = SRC_FIELDS.map(([k, label, ph]) => [k, h('input', { type: 'text', placeholder: ph, autocomplete: 'off', 'data-f': k }), label]);
+      const paste = h('textarea', { rows: 3, placeholder: '@book{…}   or   [{"type":"book", …}]' });
+      const form = h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        try {
+          if (paste.value.trim()) { const items = SB.bib.parseFile('pasted', paste.value.trim()); if (!items.length) throw new Error('No reference found in what you pasted.'); return finish(await SB.bib.addManual(items)); }
+          if (!title.value.trim()) throw new Error('A source needs at least a title (or paste a reference below).');
+          const csl = { type: type.value, title: title.value.trim() };
+          for (const row of people.children) {
+            const c = row._get();
+            if (!c.last && !c.first) continue;
+            (csl[c.role] = csl[c.role] || []).push(c.single || !c.first ? (c.single ? { literal: c.last } : { family: c.last }) : c.last ? { family: c.last, given: c.first } : { literal: c.first });
+          }
+          for (const [k, el] of inputs) {
+            const v = el.value.trim(); if (!v) continue;
+            if (k !== 'issued') csl[k] = v;
+            else { const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(v); csl.issued = m ? { 'date-parts': [m.slice(1).filter(Boolean).map(Number)] } : /\d{4}/.test(v) ? { 'date-parts': [[Number(/\d{4}/.exec(v)[0])]], raw: v } : { raw: v }; }
+          }
+          finish(await SB.bib.addManual([csl]));
+        } catch (x) { err.hidden = false; err.textContent = String(x.message || x); }
+      } },
+        h('h2', {}, 'Add a source'), h('p', { class: 'muted' }, 'Filled in as in Zotero. Saved in your brain as bibliography/second-brain.json, which Zotero can import (File → Import).'),
+        h('label', { class: 'f' }, h('span', {}, 'Item Type'), type), h('label', { class: 'f' }, h('span', {}, 'Title'), title),
+        h('div', { class: 'f' }, h('span', {}, 'Creators — as many as you need'), people),
+        h('div', { class: 'grid2' }, inputs.map(([, el, label]) => h('label', { class: 'f' }, h('span', {}, label), el))),
+        h('label', { class: 'f' }, h('span', {}, '…or paste a reference from Zotero instead (BibTeX or CSL JSON)'), paste), err,
+        h('div', { class: 'row end' }, h('button', { type: 'button', class: 'ghost', onclick: () => finish(null) }, 'Cancel'), h('button', { type: 'submit', class: 'primary' }, 'Add source')));
+      setTimeout(() => title.focus(), 0);
+      return form;
+    });
   }
   function citation(key, locator) {
     const s = SB.db.sources.get(key);
@@ -439,8 +474,12 @@
       for (const e of loaded) if (!now.includes(e._dir) || !SB.db.ents.has(e.id)) SB.store.removeLegacy(e._dir, e.id);
       for (const e of SB.db.ents.values()) SB.store.queueSave(e);
     }
+    const backup = await SB.store.readBackup();
+    const restored = backup ? await SB.store.restore(backup) : 0;   // files deleted, or a newer backup copied in
     await SB.bib.load();
     SB.ensurePlaced();
+    await SB.store.flush();                                          // also (re)builds backup.json if it was missing
+    if (restored) toast('Restored ' + restored + ' item' + (restored === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '.');
     $('#welcome').hidden = true;
     $('#btn-store').textContent = SB.store.name;
     S.cams = {}; S.routed = false; S.sel = null;
@@ -451,12 +490,15 @@
   async function storageMenu() {
     const r = await SB.ui.pick('Where this brain lives: ' + SB.store.name, [], { empty: SB.store.kind === 'browser'
       ? 'Stored privately inside this browser. Copy it to a folder to get the Markdown files.' : 'Every source, note, question, connection and hub is a Markdown file in this folder. Back it up or sync it like any other folder.',
-      actions: [SB.store.canPickFolder() && ['Open another folder…', 'folder'], SB.store.kind !== 'browser' && ['Use browser storage', 'browser'], SB.store.canPickFolder() && ['Copy everything to a folder…', 'copy'], ['Reload from disk', 'reload']].filter(Boolean) });
+      actions: [SB.store.canPickFolder() && ['Open another folder…', 'folder'], SB.store.kind !== 'browser' && ['Use browser storage', 'browser'], SB.store.canPickFolder() && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload']].filter(Boolean),
+      message: 'A complete copy is kept in ' + SB.store.BACKUP + (SB.store.kind === 'browser' ? ' inside this storage; download it to keep it safe.' : ' in this folder and rewritten after every change. If the other files go missing, they are rebuilt from it the next time you open the folder.') });
     if (!r || !r.action) return;
     await SB.store.flush();
     if (r.action === 'folder') openFolder();
     if (r.action === 'browser') openBrowser();
     if (r.action === 'reload') start(SB.store.root, SB.store.kind);
+    if (r.action === 'download') { const a = h('a', { href: URL.createObjectURL(new Blob([await SB.store.snapshot()], { type: 'application/json' })), download: SB.store.BACKUP }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    if (r.action === 'restore') $('#backupfile').click();
     if (r.action === 'copy') { try { const t = await SB.store.pickFolder(); await SB.store.copyTo(t); if (await SB.ui.confirm('Copied', 'Work from “' + t.name + '” from now on?', 'Switch to it')) start(t, 'folder'); } catch (e) { if (e.name !== 'AbortError') alert(e.message); } }
   }
 
@@ -472,6 +514,17 @@
     $('#z-in').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1.35); $('#z-out').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1 / 1.35); $('#z-fit').onclick = () => map.fit(true);
     $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); };
     $('#file').onchange = (ev) => { const f = [...ev.target.files]; ev.target.value = ''; if (f.length) importFiles(f); };
+    $('#backupfile').onchange = async (ev) => {
+      const f = ev.target.files[0]; ev.target.value = '';
+      if (!f) return;
+      try {
+        const b = JSON.parse(await f.text());
+        if (!b || !Array.isArray(b.entities)) throw new Error('not a Second Brain backup');
+        const n = await SB.store.restore(b);
+        await SB.bib.load(); SB.ensurePlaced(); await SB.store.flush(); refresh(); renderPanel();
+        toast(n ? 'Restored ' + n + ' item' + (n === 1 ? '' : 's') + ' from ' + f.name + '.' : 'Nothing to restore: this brain already has everything in ' + f.name + '.');
+      } catch (err) { toast('Could not read ' + f.name + ': ' + (err.message || err)); }
+    };
     document.addEventListener('dragover', (e) => e.preventDefault());
     document.addEventListener('drop', (e) => { e.preventDefault(); if (SB.store.root && e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]); });
     document.addEventListener('click', () => { const m = $('#addmenu'); if (m) m.hidden = true; });

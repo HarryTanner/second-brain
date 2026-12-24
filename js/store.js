@@ -40,6 +40,32 @@
   /* Remove a file written by an earlier version, once its content has been converted. */
   st.removeLegacy = (dir, id) => { st.chain = st.chain.then(async () => (await st.root.getDirectoryHandle(dir)).removeEntry(id + '.md')).catch(() => {}); };
 
+  /* ---- backup.json: the whole brain in one file, kept beside the folders and rewritten after every change ---- */
+  st.BACKUP = 'backup.json';
+  st.snapshot = async () => JSON.stringify({ app: 'second-brain', format: 2, saved: new Date().toISOString(),
+    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), bibliography: await st.readBib() }, null, 1);
+  st.readBackup = async () => {
+    try { const b = JSON.parse(await (await (await st.root.getFileHandle(st.BACKUP)).getFile()).text()); return b && Array.isArray(b.entities) ? b : null; } catch (e) { return null; }
+  };
+  st.writeBackup = async () => {
+    const f = await st.root.getFileHandle(st.BACKUP, { create: true }), w = await f.createWritable();
+    await w.write(await st.snapshot()); await w.close();
+  };
+  st.backupSoon = () => { st.chain = st.chain.then(st.writeBackup).catch((e) => { console.error(e); st.onStatus('error'); }); };
+  /* Take from a backup whatever the folder lacks or holds in an older version. Returns how many things were restored. */
+  st.restore = async (b) => {
+    let n = 0;
+    const stamp = (e) => String(e.modified || e.created || '');
+    for (const e of b.entities || []) {
+      const cur = SB.db.ents.get(e.id);
+      if (!e.id || !DIRS[e.type] || (cur && stamp(cur) >= stamp(e))) continue;
+      SB.db.ents.set(e.id, e); st.dirty.set(e.id, e); n++;
+    }
+    const have = new Set((await st.readBib()).map((f) => f.name));
+    for (const f of b.bibliography || []) if (f && f.name && !have.has(f.name)) { await st.writeBib(f.name, f.text); n++; }
+    return n;
+  };
+
   st.queueSave = (ent) => {
     st.dirty.set(ent.id, ent);
     st.onStatus('saving');
@@ -51,12 +77,13 @@
     const batch = [...st.dirty.values()];
     st.dirty.clear();
     for (const ent of batch) st.chain = st.chain.then(() => write(DIRS[ent.type], ent.id + '.md', SB.serialize(ent)));
-    st.chain = st.chain.then(() => { if (!st.dirty.size) st.onStatus('saved'); }, (e) => { console.error(e); st.onStatus('error'); });
+    st.chain = st.chain.then(st.writeBackup).then(() => { if (!st.dirty.size) st.onStatus('saved'); }, (e) => { console.error(e); st.onStatus('error'); });
     return st.chain;
   };
   st.remove = (ent) => {
     st.dirty.delete(ent.id);
     st.chain = st.chain.then(async () => (await sub(DIRS[ent.type])).removeEntry(ent.id + '.md')).catch(() => {});
+    st.onStatus('saving'); clearTimeout(st.timer); st.timer = setTimeout(st.flush, 350);
   };
 
   st.readBib = async () => {
@@ -66,12 +93,13 @@
     }
     return out;
   };
-  st.writeBib = (name, text) => write('bibliography', name, text);
-  st.removeBib = async (name) => (await sub('bibliography')).removeEntry(name);
+  st.writeBib = async (name, text) => { await write('bibliography', name, text); if (SB.db.ents.size || SB.db.sources.size) st.backupSoon(); };
+  st.removeBib = async (name) => { await (await sub('bibliography')).removeEntry(name); st.backupSoon(); };
 
   /* Copy the whole brain into another folder (e.g. out of browser storage). */
   st.copyTo = async (target, from = st.root) => {
     for await (const [name, hnd] of from.entries()) {
+      if (name === st.BACKUP && from === st.root) continue;
       if (hnd.kind === 'directory') await st.copyTo(await target.getDirectoryHandle(name, { create: true }), hnd);
       else {
         const w = await (await target.getFileHandle(name, { create: true })).createWritable();
