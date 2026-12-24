@@ -86,6 +86,19 @@ const shots = process.argv[2];
   const hub = await find('hub', 'Loose ends');
   assert.deepStrictEqual(await page.evaluate(([h, a, b]) => [SB.get(h).members.join() === [a, b].join(), SB.hubsOf(b).length], [hub, stray, x2]), [true, 3], 'hub membership is not exclusive');
 
+  // Every text is on the map in full, and no two blocks cover each other.
+  const long = 'Every word of this has to be there. '.repeat(40).trim() + ' END';
+  await page.keyboard.press('Escape');
+  await add('note'); await page.fill('#dlg textarea', long); await submit();
+  const texts = await page.evaluate(() => {
+    const ns = SB.map.scene.nodes, over = [];
+    for (const a of ns) for (const b of ns) if (a.id < b.id && a.x + a.box.x0 < b.x + b.box.x1 && a.x + a.box.x1 > b.x + b.box.x0 && a.y + a.box.y0 < b.y + b.box.y1 && a.y + a.box.y1 > b.y + b.box.y0) over.push(a.id + '/' + b.id);
+    const squash = (t) => t.replace(/\s+/g, ''), missing = ns.filter((n) => !squash(n.block.lines.map((l) => l.t).join('')).includes(squash(SB.readable(n.ent.body)))).map((n) => n.id);
+    return { over, missing };
+  });
+  assert.deepStrictEqual(texts, { over: [], missing: [] }, 'all text visible, nothing covered');
+  await shot('3c-long');
+
   // Bibliography: import a Zotero CSL JSON export and a BibTeX file; duplicates add nothing; paste a reference.
   const csl = [{ id: 'http://zotero.org/users/1/items/ABCD2345', type: 'book', title: 'Orality and Literacy', author: [{ family: 'Ong', given: 'Walter J.' }], issued: { 'date-parts': [['1982']] }, publisher: 'Methuen', 'publisher-place': 'London' },
     { id: 'http://zotero.org/users/1/items/EFGH2345', type: 'article-journal', title: 'The Consequences of Literacy', author: [{ family: 'Goody', given: 'Jack' }, { family: 'Watt', given: 'Ian' }], issued: { 'date-parts': [[1963]] }, 'container-title': 'Comparative Studies in Society and History', volume: '5', issue: '3', page: '304-345' }];
@@ -143,7 +156,7 @@ const shots = process.argv[2];
   await page.evaluate(() => SB.store.flush());
   const snapshot = await page.evaluate(() => SB.db.ents.size);
   await page.reload();
-  await page.waitForFunction(() => window.SB && SB.all('hub').length === 3 && SB.db.sources.size === 8);
+  await page.waitForFunction(() => window.SB && SB.store.ready && SB.all('hub').length === 3 && SB.db.sources.size === 8);
   assert.strictEqual(await page.evaluate(() => SB.db.ents.size), snapshot, 'all entities reloaded');
   assert.strictEqual(await page.evaluate(() => SB.db.sources.size), 8, 'bibliography reloaded');
   const file = await page.evaluate(async (id) => { const d = await SB.store.root.getDirectoryHandle('notes'); return (await (await d.getFileHandle(id + '.md')).getFile()).text(); }, n);
@@ -155,13 +168,27 @@ const shots = process.argv[2];
   assert.deepStrictEqual([backup.entities.length, backup.bibliography.length > 2], [snapshot, true], 'backup.json holds everything');
   await wipe();
   await page.reload();
-  await page.waitForFunction((n) => window.SB && SB.db.ents.size === n && SB.db.sources.size === 8, snapshot);
+  await page.waitForFunction((n) => window.SB && SB.store.ready && SB.db.ents.size === n && SB.db.sources.size === 8, snapshot);
   await page.waitForTimeout(500);
   assert.strictEqual(await page.evaluate(async () => { let n = 0; for await (const _ of (await SB.store.root.getDirectoryHandle('notes')).entries()) n++; return n; }), await count('note'), 'note files were rebuilt');
+  // The update routine: close, delete everything but backup.json, reopen -> same place on the map, same things.
+  await page.evaluate((id) => { SB.app.goTo(SB.get(id)); }, x2); await page.waitForTimeout(700);
+  await page.evaluate(() => { SB.map.fly(333, -77, 0.83); }); await page.waitForTimeout(2200);
+  await wipe();
+  await page.goto('about:blank');
+  await page.goto('http://localhost:8765/index.html?storage=browser');
+  await page.waitForFunction((k) => window.SB && SB.store.ready && SB.db.ents.size === k && !SB.state.connect && SB.state.sel, snapshot);
+  const back = await page.evaluate(() => [Math.round(SB.map.cam.x), Math.round(SB.map.cam.y), SB.map.cam.k.toFixed(2), SB.state.sel]);
+  assert.deepStrictEqual(back, [333, -77, '0.83', x2], 'the view is where it was left');
+  // A damaged backup is kept aside, and the brain still opens from its files.
+  await page.evaluate(async () => { await SB.store.flush(); SB.store.ready = false; const w = await (await SB.store.root.getFileHandle('backup.json')).createWritable(); await w.write('{"entities": [tru'); await w.close(); });
+  await page.reload();
+  await page.waitForFunction((k) => window.SB && SB.store.ready && SB.db.ents.size === k, snapshot);
+  await page.waitForFunction(async () => { try { await SB.store.root.getFileHandle('backup-damaged.json'); return (await SB.store.readBackup()).entities.length > 0; } catch (e) { return false; } });
   // No backup at all: it is built from scratch from the files.
   await page.evaluate(async () => { await SB.store.flush(); await SB.store.root.removeEntry('backup.json'); });
   await page.reload();
-  await page.waitForFunction((n) => window.SB && SB.db.ents.size === n, snapshot);
+  await page.waitForFunction((n) => window.SB && SB.store.ready && SB.db.ents.size === n, snapshot);
   await page.waitForFunction(async () => !!(await SB.store.readBackup()));
   // A newer backup copied in wins over older files; a deletion is not undone by the backup.
   await page.evaluate(async (id) => {
@@ -170,11 +197,11 @@ const shots = process.argv[2];
     const w = await (await SB.store.root.getFileHandle('backup.json')).createWritable(); await w.write(JSON.stringify(b)); await w.close();
   }, n);
   await page.reload();
-  await page.waitForFunction((id) => window.SB && SB.get(id) && SB.get(id).body === 'Edited elsewhere.', n);
+  await page.waitForFunction((id) => window.SB && SB.store.ready && SB.get(id) && SB.get(id).body === 'Edited elsewhere.', n);
   await page.waitForTimeout(500);
   await page.evaluate(async (id) => { SB.destroy(SB.get(id)); await new Promise((r) => setTimeout(r, 600)); await SB.store.flush(); }, n);
   await page.reload();
-  await page.waitForFunction((k) => window.SB && SB.db.ents.size === k - 1, snapshot);
+  await page.waitForFunction((k) => window.SB && SB.store.ready && SB.db.ents.size === k - 1, snapshot);
   await page.waitForTimeout(500);
   assert.strictEqual(await page.evaluate((id) => !!SB.get(id), n), false, 'a deleted note stays deleted');
   if (shots) console.log(file);

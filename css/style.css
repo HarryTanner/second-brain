@@ -75,3 +75,5 @@ dialog input[type=search] { margin-top:4px; }
 .refs .cite { margin-top:8px; } .conn .chip { margin-bottom:2px; } dialog form .f { margin:8px 0; }
 .creator select { flex:none; } .creator input[type=text] { min-width:0; } .creator .one { display:flex; align-items:center; gap:3px; color:var(--dim); font-size:11px; } .creator input[type=checkbox] { width:auto; }
 .creators .creator { margin-bottom:5px; } .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; } dialog:has(.creators) { width:min(640px,94vw); }
+#panel textarea { field-sizing:content; min-height:3.2em; max-height:none; }
+.chip { border-radius:14px; }

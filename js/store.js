@@ -43,11 +43,20 @@
   /* ---- backup.json: the whole brain in one file, kept beside the folders and rewritten after every change ---- */
   st.BACKUP = 'backup.json';
   st.snapshot = async () => JSON.stringify({ app: 'second-brain', format: 2, saved: new Date().toISOString(),
-    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), bibliography: await st.readBib() }, null, 1);
+    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), view: st.view || undefined, bibliography: await st.readBib() }, null, 1);
+  st.view = null;      // where you are on the map; kept in the backup so an update resumes there
+  st.ready = false;    // no backup is written while a brain is still loading, or a half-read one could replace a good one
   st.readBackup = async () => {
-    try { const b = JSON.parse(await (await (await st.root.getFileHandle(st.BACKUP)).getFile()).text()); return b && Array.isArray(b.entities) ? b : null; } catch (e) { return null; }
+    let text;
+    try { text = await (await (await st.root.getFileHandle(st.BACKUP)).getFile()).text(); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
+    try { const b = JSON.parse(text); if (Array.isArray(b.entities)) return b; } catch (e) { /* damaged */ }
+    if (!text.trim()) return null;
+    const f = await st.root.getFileHandle('backup-damaged.json', { create: true }), w = await f.createWritable();   // never overwrite what may be repairable
+    await w.write(text); await w.close();
+    return { damaged: true, entities: [] };
   };
   st.writeBackup = async () => {
+    if (!st.ready) return;
     const f = await st.root.getFileHandle(st.BACKUP, { create: true }), w = await f.createWritable();
     await w.write(await st.snapshot()); await w.close();
   };

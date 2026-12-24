@@ -35,6 +35,8 @@
       members: [q.id, n1.id, n2.id, n3.id, n4.id, n5.id, n6.id, x1.id, x2.id, x3.id, s1.id, s2.id, s3.id] });
     mk('hub', { title: 'Memory', x: 1560, y: -120, hue: 1, members: [q2.id, n8.id, x5.id, x2.id] });   // x2 belongs to both hubs
     void x4;
+    for (const e of SB.db.ents.values()) { e.x = Math.round(e.x * 1.75); e.y = Math.round(e.y * 1.7); }   // room for the full texts
+    SB.separate();
     await SB.store.flush();
   };
 })(window.SB);

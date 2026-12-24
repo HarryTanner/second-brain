@@ -39,6 +39,7 @@ browser's private storage (and copy it out to a folder later from Chrome/Edge).
 - **Connect** (`C`): click two or more things on the map — items or connection diamonds — then **Connect them** and, if you like, name the idea.
 - **Cite a source…** under any text box inserts `[@key, p. 42]` at the cursor. You can also just type it. The references a text cites are listed beneath it, and a fine dotted thread runs from it to the source on the map.
 - **Focus** (or double-click) shows one thing and only what it touches. **Everything** brings the whole map back.
+- Every text is written out in full on the map; zoom out for the big picture, in to read. Texts never cover one another: when one is added, moved or grows, whatever it would cover shifts to the nearest open space.
 - Scroll to zoom, drag to pan, drag a point to move it, drag a Hub's name to move the Hub and its members. `+ − 0` zoom and fit, `/` searches, `Esc` cancels.
 
 ## Zotero
@@ -69,6 +70,16 @@ question, connection and hub, plus the bibliography. It is rewritten after every
 - **Files missing?** If the other files are deleted (for example when you replace the app's files with a new version) but `backup.json` is still there, everything is rebuilt from it the next time you open the folder.
 - **Backup updated?** If you copy in a newer `backup.json`, anything in it that is newer than the files replaces them.
 - **No backup?** It is built from scratch from the files.
+- **Damaged backup?** It is set aside as `backup-damaged.json`, never overwritten.
+
+`backup.json` also remembers where you were: position, zoom, focus and what was selected.
+
+### Updating Second Brain
+
+1. Close the Second Brain tab.
+2. In its folder, delete everything **except `backup.json`**.
+3. Copy the new version's files in, so that `index.html` sits beside `backup.json` again.
+4. Open `index.html` and press **Reopen** (or choose that folder). Everything is rebuilt and you carry on where you left off.
 
 The storage button (top right) can also **Download a backup** and **Restore from a backup file…**.
 A browser will not let a page write beside its own `index.html` without being given the folder,
@@ -129,4 +140,8 @@ python3 -m http.server 8765
 node tests/smoke.js
 ```
 
-The smoke test needs Playwright. There are no runtime dependencies.
+```bash
+node tests/update.js
+```
+
+The last two need Playwright; `update.js` rehearses the update routine on disk. There are no runtime dependencies.

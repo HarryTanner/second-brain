@@ -85,11 +85,11 @@
       for (const m of SB.members(e)) if (m.x != null && !moved.has(m.id)) { moved.add(m.id); m.x += dx; m.y += dy; if (done) SB.touch(m); }
       refresh();
     }
-    if (done) SB.touch(e);
+    if (done) { SB.touch(e); if (SB.separate(e.id)) refresh(); }
   }
   function onHover(n, x, y) {
     const tip = $('#tip');
-    if (!n || !n.tip) return void (tip.hidden = true);
+    if (!n || !n.tip || map.cam.k > 0.6) return void (tip.hidden = true);   // already readable on the map
     tip.textContent = n.tip; tip.hidden = false;
     tip.style.left = Math.min(x + 16, innerWidth - 340) + 'px'; tip.style.top = y + 18 + 'px';
   }
@@ -108,6 +108,7 @@
     const f = SB.get(S.focus);
     if (f && f.type === 'hub' && f !== from) { f.members = [...(f.members || []), e.id]; SB.touch(f); }
     S.extra.add(e.id);
+    SB.separate();
     refresh(); select(e.id);
     if (!map.byId.has(e.id)) return;
     const [sx, sy] = map.toScreen(e.x, e.y);
@@ -228,7 +229,7 @@
     if (!v) return;
     const body = e.body || '', pos = Math.min(at, body.length), before = body.slice(0, pos), after = body.slice(pos);
     e.body = before + (before && !/\s$/.test(before) ? ' ' : '') + SB.citeMark(key, v.loc) + (after && !/^[\s.,;:)]/.test(after) ? ' ' : '') + after;
-    SB.touch(e); placeSource(key, e);
+    SB.touch(e); placeSource(key, e); SB.separate(e.id);
     refresh(); renderPanel();
   }
   async function remove(e) {
@@ -378,10 +379,11 @@
 
   /* ------------------------------------------------------------------ side panel */
   const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
-  const bind = (e, key, tag, attrs) => h(tag || 'input', { ...(attrs || {}), value: e[key] || '', oninput: (ev) => { e[key] = ev.target.value; SB.touch(e); refresh(); } });
-  const chip = (e) => h('button', { class: 'chip t-' + e.type, title: LABEL[e.type], onclick: () => goTo(e) }, SB.clip(SB.title(e), 46));
+  const bind = (e, key, tag, attrs) => h(tag || 'input', { ...(attrs || {}), value: e[key] || '', oninput: (ev) => { e[key] = ev.target.value; SB.touch(e); refresh(); }, onchange: () => { if (SB.separate(e.id)) refresh(); } });
+  const full = (e) => (e.type === 'note' ? SB.readable(e.body) : SB.title(e));
+  const chip = (e) => h('button', { class: 'chip t-' + e.type, title: LABEL[e.type], onclick: () => goTo(e) }, full(e));
   const section = (title, ...kids) => h('section', {}, h('h3', {}, title), ...kids);
-  const row = (e, badge) => h('button', { class: 'item' + (SB.isAI(e) ? ' ai' : ''), onclick: () => goTo(e) }, h('span', { class: 'badge' }, badge || LABEL[e.type]), h('span', { class: 'grow' }, SB.clip(SB.title(e), 110)));
+  const row = (e, badge) => h('button', { class: 'item' + (SB.isAI(e) ? ' ai' : ''), onclick: () => goTo(e) }, h('span', { class: 'badge' }, badge || LABEL[e.type]), h('span', { class: 'grow' }, full(e)));
 
   /* Any text can cite sources inline; the references it cites are listed under it. */
   function textWithCites(e, label, rows) {
@@ -421,7 +423,7 @@
         const [x, y] = SB.freeSpot(e.x, e.y - 100);
         const n = SB.create('note', { kind: kind.value, body: ta.value.trim() + ' ' + SB.citeMark(e.key, loc.value.trim()), x, y });
         const f = SB.get(S.focus); if (f && f.type === 'hub') { f.members = [...(f.members || []), n.id]; SB.touch(f); }
-        S.extra.add(n.id); ta.value = ''; refresh(); renderCited(); ta.focus();
+        S.extra.add(n.id); SB.separate(); ta.value = ''; refresh(); renderCited(); ta.focus();
       };
       ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) add(); });
       loc.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') add(); });
@@ -432,6 +434,7 @@
 
   function renderPanel() {
     const p = $('#panel'), e = SB.get(S.sel);
+    noteView();
     map.padRight = e ? 400 : 0;
     p.hidden = !e;
     if (!e) return;
@@ -443,7 +446,7 @@
     if (e.type !== 'hub') {
       const conns = SB.connsOf(e.id);
       p.append(section('Connections · ' + conns.length, conns.map((c) => h('div', { class: 'conn' + (SB.isAI(c) ? ' ai' : '') }, chip(c),
-        h('small', { class: 'muted' }, ' with ', SB.members(c).filter((m) => m !== e).map((m) => SB.clip(SB.title(m), 30)).join(' · ') || 'nothing else yet'))),
+        h('small', { class: 'muted' }, ' with ', SB.members(c).filter((m) => m !== e).map(full).join(' · ') || 'nothing else yet'))),
         h('div', { class: 'row' }, h('button', { onclick: () => connectTo(e) }, '+ Connect to…'))));
       p.append(section('Hubs', SB.hubsOf(e.id).map(chip), h('button', { onclick: () => addToHub(e) }, '+ Add to a Hub')));
     }
@@ -463,7 +466,15 @@
   }
 
   /* ------------------------------------------------------------------ storage & start-up */
+  /* Remember the place on the map in backup.json, a moment after it last changed. */
+  let viewTimer = 0;
+  function noteView() {
+    if (!SB.store.ready) return;
+    SB.store.view = { cam: { ...map.cam }, focus: S.focus, sel: S.sel, showAI: S.showAI };
+    clearTimeout(viewTimer); viewTimer = setTimeout(SB.store.backupSoon, 1000);
+  }
   async function start(handle, kind) {
+    clearTimeout(viewTimer); SB.store.ready = false;
     SB.store.open(handle, kind);
     SB.store.remember({ kind, handle: kind === 'folder' ? handle : null });
     SB.db.ents.clear();
@@ -478,11 +489,21 @@
     const restored = backup ? await SB.store.restore(backup) : 0;   // files deleted, or a newer backup copied in
     await SB.bib.load();
     SB.ensurePlaced();
+    SB.separate();
+    const view = (SB.store.view = (backup && backup.view) || null);
+    SB.store.ready = true;
     await SB.store.flush();                                          // also (re)builds backup.json if it was missing
+    if (backup && backup.damaged) toast('backup.json could not be read. It was kept as backup-damaged.json and a new one was built from your files.');
     if (restored) toast('Restored ' + restored + ' item' + (restored === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '.');
     $('#welcome').hidden = true;
     $('#btn-store').textContent = SB.store.name;
-    S.cams = {}; S.routed = false; S.sel = null;
+    S.cams = {}; S.routed = false; S.sel = null; S.showAI = true;
+    if (view) {   // carry on where you left off
+      const f = SB.get(view.focus) ? view.focus : null;
+      S.sel = SB.get(view.sel) ? view.sel : null; S.showAI = view.showAI !== false;
+      if (view.cam && view.cam.k > 0 && isFinite(view.cam.x + view.cam.y + view.cam.k)) S.cams[f || 'universe'] = view.cam;
+      history.replaceState(null, '', f ? '#/f/' + f : '#/');
+    }
     route();
   }
   const openFolder = async () => { try { await start(await SB.store.pickFolder(), 'folder'); } catch (e) { if (e.name !== 'AbortError') alert('Could not open that folder: ' + e.message); } };
@@ -504,7 +525,8 @@
 
   async function boot() {
     map = SB.map = new SB.StarMap($('#map'));
-    map.on = { click: onClick, move: onMove, hover: onHover, dbl: (n) => n && n.ent && !S.connect && !S.pick && focusOn(n.ent.id) };
+    map.on = { click: onClick, move: onMove, hover: onHover, dbl: (n) => n && n.ent && !S.connect && !S.pick && focusOn(n.ent.id), view: noteView };
+    document.addEventListener('visibilitychange', () => { if (document.hidden && SB.store.ready) { noteView(); clearTimeout(viewTimer); SB.store.flush(); } });
     SB.store.onStatus = (s) => { const el = $('#status'); el.textContent = { saving: 'Saving…', saved: 'Saved', error: 'Could not save' }[s]; el.className = s; };
     window.addEventListener('hashchange', route);
     window.addEventListener('beforeunload', () => SB.store.flush());
@@ -512,7 +534,7 @@
     $('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('#results .item'); b && b.click(); } if (e.key === 'Escape') { e.target.value = ''; search(); e.target.blur(); } });
     $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = storageMenu;
     $('#z-in').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1.35); $('#z-out').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1 / 1.35); $('#z-fit').onclick = () => map.fit(true);
-    $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); };
+    $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); noteView(); };
     $('#file').onchange = (ev) => { const f = [...ev.target.files]; ev.target.value = ''; if (f.length) importFiles(f); };
     $('#backupfile').onchange = async (ev) => {
       const f = ev.target.files[0]; ev.target.value = '';
@@ -549,10 +571,10 @@
     const last = await SB.store.recall();
     if (last && last.kind === 'browser') return openBrowser();
     if (last && last.kind === 'folder' && last.handle) {
-      try { if ((await last.handle.queryPermission({ mode: 'readwrite' })) === 'granted') return start(last.handle, 'folder'); } catch (e) { /* ask again below */ }
+      try { if ((await last.handle.queryPermission({ mode: 'readwrite' })) === 'granted') return await start(last.handle, 'folder'); } catch (e) { console.warn(e); /* offer the buttons below */ }
       const b = $('#w-reopen');
       b.hidden = false; b.textContent = 'Reopen “' + last.handle.name + '”';
-      b.onclick = async () => { if ((await last.handle.requestPermission({ mode: 'readwrite' })) === 'granted') start(last.handle, 'folder'); };
+      b.onclick = async () => { try { if ((await last.handle.requestPermission({ mode: 'readwrite' })) === 'granted') await start(last.handle, 'folder'); } catch (e) { toast('That folder could not be opened (moved or renamed?). Choose it again below.'); } };
     }
   }
   SB.app = { refresh, renderPanel, goTo, focusOn };

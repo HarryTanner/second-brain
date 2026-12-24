@@ -37,17 +37,19 @@
     setScene(scene) { this.scene = scene; this.byId = new Map(scene.nodes.map((n) => [n.id, n])); this.draw(); }
     toScreen(x, y) { return [(x - this.cam.x) * this.cam.k + this.w / 2, (y - this.cam.y) * this.cam.k + this.h / 2]; }
     toWorld(sx, sy) { return [(sx - this.w / 2) / this.cam.k + this.cam.x, (sy - this.h / 2) / this.cam.k + this.cam.y]; }
-    radius(n) { return clamp(n.r * this.cam.k, 2.5, n.r * 1.7); }
+    radius(n) { return Math.max(n.r * this.cam.k, 2.5); }
 
     hit(sx, sy) {
-      let best = null, bd = 1e9;
+      let best = null, bd = 1e9, city = null, block = null;
+      const [wx, wy] = this.toWorld(sx, sy);
       for (const n of this.scene.nodes) {
         const [x, y] = this.toScreen(n.x, n.y);
-        if (n.shape === 'city') { if (!best && Math.abs(sx - x) < (n._w || 60) / 2 && Math.abs(sy - y) < (n._h || 20) / 2) best = n; continue; }
+        if (n.shape === 'city') { if (Math.abs(sx - x) < (n._w || 60) / 2 && Math.abs(sy - y) < (n._h || 20) / 2) city = n; continue; }
         const d = Math.hypot(sx - x, sy - y);
         if (d < this.radius(n) + 7 && d < bd) { best = n; bd = d; }
+        if (wx > n.x + n.box.x0 && wx < n.x + n.box.x1 && wy > n.y + n.box.y0 && wy < n.y + n.box.y1) block = n;
       }
-      return best;
+      return best || block || city;
     }
     zoomAt(sx, sy, f) {
       const [wx, wy] = this.toWorld(sx, sy);
@@ -69,10 +71,10 @@
     fit(animate) {
       const ns = this.scene.nodes;
       if (!ns.length) { this.cam = { x: 0, y: 0, k: 1 }; return this.draw(); }
-      const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const x0 = Math.min(...ns.map((n) => n.x + n.box.x0)), x1 = Math.max(...ns.map((n) => n.x + n.box.x1));
+      const y0 = Math.min(...ns.map((n) => n.y + n.box.y0)), y1 = Math.max(...ns.map((n) => n.y + n.box.y1));
       const pad = this.w > 900 ? this.padRight || 0 : 0;   // room for the side panel
-      const k = clamp(Math.min((this.w - pad) / (x1 - x0 + 460), this.h / (y1 - y0 + 320)), 0.05, 1.15);
+      const k = clamp(Math.min((this.w - pad) / (x1 - x0 + 120), this.h / (y1 - y0 + 220)), 0.05, 1.15);
       const cam = { x: (x0 + x1) / 2 + pad / 2 / k, y: (y0 + y1) / 2, k };
       if (animate) this.fly(cam.x, cam.y, cam.k); else { this._fly++; this.cam = cam; this.draw(); this.on.view && this.on.view(); }
     }
@@ -176,7 +178,7 @@
 
     _city(n) {
       const g = this.g, k = this.cam.k, [x, y] = this.toScreen(n.x, n.y);
-      const size = clamp(110 * k, 15, 150);
+      const size = Math.max(110 * k, 15);
       g.font = `300 ${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
       try { g.letterSpacing = size * 0.18 + 'px'; } catch (e) { /* older browsers */ }
       const sel = this.sel === n.id || this.hover === n;
@@ -184,11 +186,12 @@
       g.fillText(n.label, x, y);
       n._w = g.measureText(n.label).width; n._h = size * 1.1;
       try { g.letterSpacing = '0px'; } catch (e) { /* */ }
+      this._text(n, sel);
     }
 
     _node(n) {
       const g = this.g, k = this.cam.k, [x, y] = this.toScreen(n.x, n.y);
-      if (x < -200 || x > this.w + 200 || y < -60 || y > this.h + 60) return;
+      if (x + n.box.x1 * k < -40 || x + n.box.x0 * k > this.w + 40 || y + n.box.y1 * k < -40 || y + n.box.y0 * k > this.h + 40) return;
       const r = this.radius(n), hot = this.hover === n, sel = this.sel === n.id, color = n.color || SB.SILVER;
       g.lineWidth = Math.max(1.5, r * 0.32); g.strokeStyle = SB.SILVER; g.fillStyle = '#04050a';
       g.shadowColor = color; g.shadowBlur = hot || sel ? 22 : 10;
@@ -209,14 +212,18 @@
       if (this.marks.has(n.id)) ring(r * 1.5 + 8, '#ffd591', null, 2);
       if (sel) ring(r * 1.5 + 8, '#ffffff', null, 1.25);
 
-      if (!n.label || (k < (n.minK || 0) && !hot && !sel)) return;
-      const big = n.big ? 15 : 12.5;
-      const above = n.fixedLabel === 'above';
-      g.font = `${n.big ? 600 : 400} ${big}px ${FONT}`; g.textAlign = above ? 'center' : 'left'; g.textBaseline = 'middle';
-      const tx = above ? x : x + r * 1.5 + 8, ty = above ? y - r * 1.5 - 22 : y, text = SB.clip(n.label, hot || sel ? 90 : n.max || 46);
-      g.lineWidth = 4; g.strokeStyle = 'rgba(4,5,10,.9)'; g.strokeText(text, tx, ty);
-      g.fillStyle = hot || sel ? '#ffffff' : n.dim ? 'rgba(207,214,224,.7)' : '#dfe5ee'; g.fillText(text, tx, ty);
-      if (n.sub && k > 0.6 && !above) { g.font = `11px ${FONT}`; g.fillStyle = 'rgba(207,214,224,.5)'; g.fillText(n.sub, tx, y + 15); }
+      this._text(n, hot || sel);
+    }
+
+    /* The whole text, at map scale, on a dark ground so that lines never run through the words. */
+    _text(n, bright) {
+      const b = n.block, g = this.g, k = this.cam.k;
+      if (!b || !b.lines.length) return;
+      const [x, y] = this.toScreen(n.x + n.at.x, n.y + n.at.y);
+      if (n.shape !== 'city') { g.fillStyle = 'rgba(4,5,10,.95)'; g.fillRect(x - 4 * k, y - 2 * k, (b.w + 8) * k, (b.h + 4) * k); }
+      g.textAlign = n.shape === 'city' ? 'center' : 'left'; g.textBaseline = 'middle';
+      const tx = n.shape === 'city' ? x + (b.w / 2) * k : x;
+      for (const l of b.lines) { g.font = `${l.weight} ${l.size * k}px ${SB.FONT}`; g.fillStyle = bright ? '#ffffff' : l.color; g.fillText(l.t, tx, y + l.y * k); }
     }
   }
   SB.StarMap = StarMap; SB.GRID = GRID;

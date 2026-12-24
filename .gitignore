@@ -1,2 +1,10 @@
 node_modules/
 .DS_Store
+# a brain kept beside index.html is private: never commit it
+/backup*.json
+/sources/
+/notes/
+/questions/
+/connections/
+/hubs/
+/bibliography/
