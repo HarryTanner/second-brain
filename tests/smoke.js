@@ -67,6 +67,18 @@ const shots = process.argv[2];
   assert.strictEqual(await count('connection'), conns + 1, 'connection made');
   await shot('4-connected');
 
+  // A quote added from the Add menu can cite the bibliography straight away.
+  await add('note');
+  await page.fill('#dlg textarea', 'The list relies on discontinuity rather than continuity.');
+  await page.selectOption('#dlg select', 'quote');
+  await page.fill('#dlg input[type=search]', 'goody');
+  await page.click('#dlg .picklist .item');
+  await page.fill('#dlg input[placeholder^="p. 42"]', 'p. 81');
+  await page.click('#dlg button[type=submit]');
+  const quote = await page.evaluate(() => { const n = SB.all('note').find((x) => x.body.startsWith('The list relies')); return { kind: n.kind, source: n.source, locator: n.locator, joined: !!SB.get(n.research), cite: !!document.querySelector('#panel .cite') }; });
+  assert.deepStrictEqual(quote, { kind: 'quote', source: 'goody1977domestication', locator: 'p. 81', joined: true, cite: true }, 'quote cites the bibliography');
+  await shot('4b-cited-quote');
+
   // Bibliography: import a Zotero CSL JSON export and a BibTeX file, search, start reading.
   const csl = [{ id: 'http://zotero.org/users/1/items/ABCD2345', type: 'book', title: 'Orality and Literacy', author: [{ family: 'Ong', given: 'Walter J.' }], issued: { 'date-parts': [['1982']] }, publisher: 'Methuen', 'publisher-place': 'London' },
     { id: 'http://zotero.org/users/1/items/EFGH2345', type: 'article-journal', title: 'The Consequences of Literacy', author: [{ family: 'Goody', given: 'Jack' }, { family: 'Watt', given: 'Ian' }], issued: { 'date-parts': [[1963]] }, 'container-title': 'Comparative Studies in Society and History', volume: '5', issue: '3', page: '304-345' }];

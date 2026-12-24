@@ -174,18 +174,49 @@
     if (o) SB.connect(o.id, e.id);
     refresh(); select(e.id);
   }
+  /* The note dialog: text, kind, and (optionally) the source it comes from, chosen from the bibliography. */
+  function noteDialog(o) {
+    return SB.ui.custom((finish) => {
+      let key = o && o.type === 'research' ? o.source : null;
+      const body = h('textarea', { rows: 4, required: true, placeholder: 'One observation, quote or fact' });
+      const kind = h('select', {}, [['observation', 'Observation'], ['quote', 'Quote'], ['fact', 'Fact']].map(([v, l]) => h('option', { value: v }, l)));
+      const loc = h('input', { type: 'text', placeholder: 'p. 42 / ch. 3 / 01:12:30', autocomplete: 'off' });
+      const find = h('input', { type: 'search', placeholder: 'Search your bibliography: author, title, year…', autocomplete: 'off', oninput: () => render() });
+      const src = h('div', {});
+      function render() {
+        if (key) return src.replaceChildren(citation(key), h('div', { class: 'row', style: 'margin-top:8px' }, h('label', { class: 'grow' }, loc), h('button', { type: 'button', onclick: () => { key = null; render(); find.focus(); } }, 'Change')));
+        const all = [...SB.db.sources.values()], q = find.value.toLowerCase().trim();
+        const hits = all.filter((x) => !q || (SB.bib.short(x) + ' ' + (x.title || '') + ' ' + x._key).toLowerCase().includes(q)).sort((a, b) => SB.bib.short(a).localeCompare(SB.bib.short(b)));
+        src.replaceChildren(find, h('div', { class: 'picklist short' }, hits.slice(0, 40).map((x) => h('button', { type: 'button', class: 'item', onclick: () => { key = x._key; render(); loc.focus(); } },
+          h('span', { class: 'grow' }, h('b', {}, SB.bib.short(x)), h('small', {}, x.title || 'Untitled')))),
+          !hits.length && h('p', { class: 'muted' }, all.length ? 'Nothing matches.' : 'Your bibliography is empty.')),
+          h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => $('#file').click() }, 'Import Zotero export…'), h('small', { class: 'muted' }, 'Leave empty for an observation of your own.')));
+      }
+      bibRender = render; render();
+      const form = h('form', { onsubmit: (e) => { e.preventDefault(); finish({ body: body.value.trim(), kind: kind.value, source: key, locator: key ? loc.value.trim() : '' }); } },
+        h('h2', {}, 'New note'), h('p', { class: 'muted' }, follows(o) || 'A free-standing note: it belongs to no City and no Question until you connect it.'),
+        h('label', { class: 'f' }, h('span', {}, 'The note'), body), h('label', { class: 'f' }, h('span', {}, 'Kind'), kind),
+        h('div', { class: 'f' }, h('span', {}, 'Source (optional)'), src),
+        h('div', { class: 'row end' }, h('button', { type: 'button', class: 'ghost', onclick: () => finish(null) }, 'Cancel'), h('button', { type: 'submit', class: 'primary' }, 'Add note')));
+      body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) form.requestSubmit(); });
+      setTimeout(() => body.focus(), 0);
+      return form;
+    }).finally(() => { bibRender = null; });
+  }
   async function addNote(from) {
     const o = origin(from);
-    const v = await SB.ui.form('New note', [{ name: 'body', label: 'One observation, quote or fact', type: 'textarea', required: true },
-      { name: 'kind', label: 'Kind', type: 'select', options: [['observation', 'Observation'], ['quote', 'Quote'], ['fact', 'Fact']] }], 'Add note',
-      follows(o) || 'A free-standing note: it belongs to no City and no Question until you connect it. You can cite a source afterwards.');
-    if (!v) return;
+    const v = await noteDialog(o);
+    if (!v || !v.body) return;
     const props = { kind: v.kind, body: v.body };
-    if (o && o.type === 'research') { props.research = o.id; props.source = o.source; }
+    if (v.source) {
+      props.source = v.source; props.locator = v.locator;
+      const r = o && o.type === 'research' && o.source === v.source ? o : SB.all('research').find((x) => x.source === v.source);
+      if (r) props.research = r.id;   // joins the other notes taken from that source
+    }
     if (!o) [props.x, props.y] = spot();
     const n = SB.create('note', props);
     if (o && o.type === 'list') { o.items = [...(o.items || []), n.id]; SB.touch(o); }
-    else if (o && o.type !== 'research') SB.connect(o.id, n.id);
+    else if (o && o.id !== props.research) SB.connect(o.id, n.id);
     refresh(); select(n.id);
   }
   /* Start (or resume) reading a source. With no Question in hand it stands free on the main map. */
