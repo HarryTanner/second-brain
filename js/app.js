@@ -533,8 +533,7 @@
   }
   /* What the AI is, what it costs, and how to begin, one small step at a time. */
   async function aiHelp() {
-    const folder = SB.store.ready && SB.store.kind === 'folder', name = folder ? '“' + SB.store.name + '”' : 'the folder with your brain', missing = [];
-    if (folder) { const root = SB.store.root; for (const f of ['AI-GUIDE.md', 'CLAUDE.md', 'AGENTS.md']) try { await root.getFileHandle(f); } catch (e) { missing.push(f); } for (const d of ['.claude', '.codex']) try { await root.getDirectoryHandle(d); } catch (e) { missing.push(d); } }
+    const folder = SB.store.ready && SB.store.kind === 'folder', name = folder ? '“' + SB.store.name + '”' : 'the folder with your brain';
     const say = 'Read AI-GUIDE.md in this folder, then help me with my Second Brain' + (folder ? ' “' + SB.store.name + '”' : '') + '. I am watching it in my browser, so work in small steps, one file at a time, and ask me before you settle or delete anything.';
     const link = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t), b = (t) => h('b', {}, t), li = (...x) => h('li', {}, ...x), btn = (t, onclick, more) => h('button', { type: 'button', onclick, ...more }, t);
     const who = {
@@ -576,7 +575,6 @@
       show(keep('ai-choice') === 'chatgpt' ? 'chatgpt' : 'claude');
       return h('div', {}, h('h2', {}, 'Work with an AI'),
         !folder && h('p', { class: 'warn' }, 'First open a folder on your computer (Settings → Open another folder… or Copy everything to a folder…). An AI cannot reach a brain kept inside the browser.'),
-        missing.length > 0 && h('p', { class: 'warn' }, 'Copy ' + missing.join(', ') + ' from the app into ' + name + ' first. They tell the AI how your files work and keep its use low. (Names that begin with a dot may be hidden on your computer.)'),
         body, h('div', { class: 'row end' }, h('label', { class: 'check grow' }, hide, ' Do not show this each time'), btn('Close', () => finish(null))));
     });
   }
