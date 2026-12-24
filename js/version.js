@@ -2,6 +2,6 @@
    file: the page reads the newest copy of it on GitHub, as text, to see whether there is an update. */
 window.SB = window.SB || {};
 window.SB.version = {
-  number: 4,
-  news: 'Projects, each in its own window, sharing all your notes and sources; and a step-by-step guide to how it all works.',
+  number: 5,
+  news: 'The home screen no longer shows where the folder is on your computer.',
 };

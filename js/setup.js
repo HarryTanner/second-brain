@@ -32,7 +32,7 @@
         const u = SB.update.seen, linked = SB.bib.linked.size, trouble = SB.store.trouble;
         const fix = r.browser ? 'Your brain is kept inside the browser. An AI and Zotero cannot reach it there. Choose Settings → Copy everything to a folder…'
           : r.inside ? 'The app is one level too deep: it is in “' + r.inside + '”, inside “' + name + '”. Close this page, move everything that is in “' + r.inside + '” up into “' + name + '”, and open index.html there.'
-          : r.why ? r.why : 'You opened the folder “' + name + '”, but the app is not in it.' + (page ? ' This page is in ' + page + '. Either choose that folder here, or close this page, move the app’s files into “' + name + '”, and open index.html there.' : ' Put the app’s files into it.');
+          : r.why ? r.why : 'You opened the folder “' + name + '”, but the app is not in it.' + (page ? ' This page is in a folder called “' + last(page) + '”. Either choose that folder here, or close this page, move the app’s files into “' + name + '”, and open index.html there.' : ' Put the app’s files into it.');
         body.replaceChildren(
           line(r.fit, 'App and brain in one folder', r.fit ? 'Both are in “' + name + '”.' : fix, !r.fit && !r.browser ? h('p', {}, btn('Choose another folder…', () => finish('folder'))) : ''),
           line(r.guide && !r.browser, 'The AI’s instructions', r.guide && !r.browser ? 'AI-GUIDE.md is there. In Claude or ChatGPT, open this same folder: “' + name + '”.' : 'AI-GUIDE.md is not in the folder you opened, so an AI does not know how your notes are written.'),
@@ -78,6 +78,5 @@
       h('li', {}, 'Click the button and choose ', b(name ? 'that folder, “' + name + '”' : 'that folder'), ' itself. Let the browser edit files in it.'),
       h('li', {}, 'For live notes, choose ', b('the same top folder'), ' in Claude or ChatGPT too, and press ', b('AI: off'), ' at the top so that it says ', b('AI: on'), '.'),
       h('li', {}, b('Updates'), ' announce themselves: the page looks when you open it and every hour, and offers ', b('Update now'), '.'));
-    document.querySelector('#w-where').replaceChildren(...(here() ? ['This page is in ', b(here())] : []));
   };
 })(window.SB);
