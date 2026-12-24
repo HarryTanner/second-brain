@@ -4,7 +4,7 @@
 (function (SB) {
   const live = (SB.live = {}), db = SB.db, NAME = /^[^\\/:*?"<>|[\],;()@]+$/;
   live.EVERY = 1500;
-  const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x), group = (t) => t === 'connection' || t === 'hub';
+  const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x), group = (t) => t === 'connection' || t === 'hub' || t === 'project';
 
   /* File text -> entity, as written. Throws, in words that help to correct it, when it cannot be used. */
   live.read = (text, name, type) => {
@@ -21,6 +21,7 @@
     if (e.deleted === true) return e;
     if (e.members != null && !(Array.isArray(e.members) && e.members.every((m) => typeof m === 'string'))) throw new Error('members must be a JSON list of ids such as ["n-one", "n-two"]');
     for (const k of ['x', 'y', 'hue']) if (e[k] != null && !Number.isFinite(e[k])) throw new Error(k + ' must be a number, or left out');
+    if (type === 'project' && e.places != null && !(plain(e.places) && Object.values(e.places).every((a) => Array.isArray(a) && a.length === 2 && a.every(Number.isFinite)))) throw new Error('places must be left out, or be like {"n-one": [120, -40]}');
     if (type === 'source' && !e.key) throw new Error('a source needs key: the citation key of a work in bibliography/');
     return e;
   };
@@ -53,7 +54,7 @@
     for (const id of fresh) {
       const g = db.ents.get(id); if (!g || !g.members) continue;
       g.members = g.members.filter((m) => {
-        const why = m === id ? 'it cannot contain itself' : (SB.get(m) || {}).type === 'hub' ? 'a Hub cannot be inside something else; add this thing to the Hub’s members instead' : null;
+        const why = m === id ? 'it cannot contain itself' : g.type !== 'project' && (SB.get(m) || {}).type === 'hub' ? 'a Hub cannot be inside something else; add this thing to the Hub’s members instead' : null;
         if (why) errors.push('One member of “' + SB.clip(SB.title(g), 40) + '” was left out: ' + why + '.');
         return !why;
       });
@@ -69,7 +70,7 @@
     return true;
   };
   live.placeAll = (ids, spot) => {
-    let todo = ids.map(SB.get).filter((e) => e && e.x == null); const all = todo;
+    let todo = ids.map(SB.get).filter((e) => e && e.x == null && e.type !== 'project'); const all = todo;
     for (let n = -1; n !== todo.length;) { n = todo.length; todo = todo.filter((e) => !place(e)); }
     while (todo.length) { place(todo.shift(), spot); for (let n = -1; n !== todo.length;) { n = todo.length; todo = todo.filter((e) => !place(e)); } }
     return all;
@@ -100,7 +101,7 @@
       if (cur && SB.canon(val) === mine) { if (SB.canon(val) !== SB.store.disk.get(f.id)) SB.store.queueSave(cur); continue; }
       if (whole && raw.modified) val.modified = String(raw.modified);
       if (cur) { for (const k in cur) if (k[0] !== '_') delete cur[k]; Object.assign(cur, val); edited.push(cur); } else { db.ents.set(f.id, val); added.push(val); }   // the same object: the side panel is bound to it
-      if (val.x == null || val.y == null) { delete val.x; waiting.set(f.id, 0); }
+      if (raw.type !== 'project' && (val.x == null || val.y == null)) { delete val.x; waiting.set(f.id, 0); }
       for (const m of val.members || []) if (!SB.get(m)) missing.set(f.id + '\n' + m, Date.now());
       fresh.add(f.id);
     }
@@ -109,7 +110,7 @@
     for (const b of bibs) SB.bib.texts.set(b.name, b.text);
     if (bibs.length) SB.bib.load();
     const zotero = bibs.length > books.length ? SB.zotero.after(was) : '';
-    if (bibs.length > books.length) SB.store.backupSoon();
+    if (bibs.length > books.length) { SB.store.backupSoon(); SB.zotero.tell(); }
     if (fresh.size) errors.push(...live.tidy(fresh));
     for (const s of live.placeCited(bibs.length ? [...db.ents.values()] : [...fresh].map(SB.get))) { fresh.add(s.id); waiting.set(s.id, 0); }
     const one = (what, xs) => xs.length && what + ' ' + (xs.length === 1 ? '“' + SB.clip(typeof xs[0] === 'string' ? xs[0] : SB.title(xs[0]), 40) + '”' : xs.length + ' things');
@@ -118,6 +119,7 @@
     if (label || zotero) { SB.separate(); SB.commit((label || 'keep up with Zotero') + ' (from the folder)', 'folder' + ++batch, true); }
     if (!r.partial) {
       const now = [];
+      for (const e of db.ents.values()) if (e.x == null && e.type !== 'project' && !waiting.has(e.id)) waiting.set(e.id, 0);   // taken in by another window
       for (const [id, n] of [...waiting]) { const e = db.ents.get(id); if (!e || e.x != null) waiting.delete(id); else if (!n) waiting.set(id, 1); else { now.push(id); waiting.delete(id); } }
       if (now.length) { for (const e of live.placeAll(now, spot())) fresh.add(e.id); SB.separate(); placed = true; SB.commit('place new things (from the folder)', 'folder' + batch, true); }
       for (const [key, t] of [...missing]) {
@@ -126,20 +128,22 @@
         else if (Date.now() - t > LATE) { missing.delete(key); errors.push('“' + SB.clip(SB.title(g), 40) + '” joins something that is not there: ' + m + '.'); }
       }
     }
-    return { label, zotero, placed, errors, added, edited, gone, bib: bibs.length, ids: [...fresh].filter((id) => (SB.get(id) || {}).x != null), any: !!label || bibs.length > 0 || placed || errors.length > 0 };
+    for (const p of SB.all('project')) SB.projects.tidy(p);                 // what was put in a project without a place there
+    SB.commit('place new things (from the folder)', 'folder' + batch, true);
+    return { label, zotero, key: 'folder' + batch, placed, errors, added, edited, gone, bib: bibs.length, ids: [...fresh].filter((id) => (SB.get(id) || {}).x != null), any: !!label || bibs.length > 0 || placed || errors.length > 0 };
   };
 
   /* On or off, as the AI button says; off to begin with, and remembered in this browser. While it is off nobody else's work is
      taken in, except into a thing you change yourself, so that saving yours never destroys theirs. */
   const KEY = 'second-brain-ai';
-  live.follows = () => (live.on || SB.zotero.waiting || SB.bib.linked.size > 0) && SB.store.ready && SB.store.kind === 'folder';   // while it is off, only Zotero's files are
+  live.follows = () => (live.on || SB.zotero.waiting || SB.bib.linked.size > 0) && SB.store.ready && SB.store.kind === 'folder' && SB.windows.lead;   // while it is off, only Zotero's files are
   live.on = false; try { live.on = localStorage.getItem(KEY) === 'on'; } catch (e) { /* no storage: off */ }
-  live.set = (on) => { live.on = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) { /* only for now, then */ } live.kick(); };
+  live.set = (on) => { live.on = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) { /* only for now, then */ } SB.windows.send('ai', { on }); live.kick(); };
 
   /* The browser says when a file changes, where it can (Chrome and Edge 133 or later), and the page looks at once. It also looks
      every second or two in any case; less often when the folder is large. */
   let observer = null, watched = null, timer = null, soon = false;
-  const SOON = 50, AGAIN = 300, ours = (p) => !p || p.length < 2 || (/^(sources|notes|questions|connections|hubs|bibliography)$/.test(p[0]) && /\.(md|json|bib|bibtex)$/i.test(p[p.length - 1]));
+  const SOON = 50, AGAIN = 300, ours = (p) => !p || p.length < 2 || (/^(sources|notes|questions|connections|hubs|projects|bibliography)$/.test(p[0]) && /\.(md|json|bib|bibtex)$/i.test(p[p.length - 1]));
   async function watch() {
     const root = live.follows() ? SB.store.root : null;
     if (root === watched) return;

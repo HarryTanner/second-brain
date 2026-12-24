@@ -5,8 +5,16 @@
   const { h } = SB, bib = SB.bib, z = (SB.zotero = { waiting: false, onChange: null });
   const files = bib.linked, plural = (n, x) => n + ' ' + x + (n === 1 ? '' : 's');
 
-  z.link = (name) => { if (name === bib.LOCAL || files.has(name)) return; SB.history.release(name); files.add(name); bib.load(); SB.store.backupSoon(); };
-  z.unlink = (name) => { if (files.delete(name)) { SB.history.adopt(name); bib.load(); SB.store.backupSoon(); } };
+  z.link = (name) => { if (name === bib.LOCAL || files.has(name)) return; SB.history.release(name); files.add(name); bib.load(); SB.store.backupSoon(); z.tell(); };
+  /* The other windows do not read the file themselves. */
+  z.tell = () => SB.windows.send('zotero', { names: [...files], texts: [...files].map((n) => [n, bib.texts.get(n)]) });
+  z.hear = (names, texts) => {
+    for (const n of names) if (!files.has(n)) { SB.history.release(n); files.add(n); }
+    for (const n of [...files]) if (!names.includes(n)) { files.delete(n); SB.history.adopt(n); }
+    for (const [n, t] of texts) if (t != null) bib.texts.set(n, t);
+    bib.load();
+  };
+  z.unlink = (name) => { if (files.delete(name)) { SB.history.adopt(name); bib.load(); SB.store.backupSoon(); z.tell(); } };
   /* While the guide waits for Zotero's file, any new one is taken for it, except the single sources an AI writes (<key>.json). */
   z.arrived = (name, text) => { if (!z.waiting || name === bib.LOCAL) return; const l = bib.parseFile(name, text); if (l.length && !(l.length === 1 && bib.keyFor(l[0]) === name.replace(/\.\w+$/, ''))) z.link(name); };
 
@@ -42,6 +50,7 @@
       if (!other) { e.key = to.get(e.key); continue; }
       if (e.body) other.body = [other.body, e.body].filter(Boolean).join('\n\n');
       for (const g of SB.db.ents.values()) if (g.members && g.members.includes(e.id)) g.members = [...new Set(g.members.map((m) => (m === e.id ? other.id : m)))];
+      for (const p of SB.all('project')) if ((p.places || {})[e.id]) { const { [e.id]: at, ...rest } = p.places; p.places = { [other.id]: at, ...rest }; }
       SB.db.ents.delete(e.id);
     }
     for (const [s] of twins) byFile.set(s._file, (byFile.get(s._file) || new Set()).add(s._at));

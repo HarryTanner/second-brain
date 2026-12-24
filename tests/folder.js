@@ -1,10 +1,10 @@
 // The app opened as a file, on a real folder: node tests/folder.js [screenshot-dir]
-// 1: undo, reinstalling with only backup.json kept, work done while closed. 2: an AI at work in the folder. 3: updating with one click. 4: Zotero, and the folder set-up.
-// The parts run side by side, each in a browser and folder of its own; add 1, 2, 3 or 4 to run just one.
+// 1: undo, reinstalling with only backup.json kept, work done while closed. 2: an AI at work in the folder. 3: updating with one click. 4: Zotero, and the folder set-up. 5: projects, each in a window of its own.
+// The parts run side by side, each in a browser and folder of its own; add 1 to 5 to run just one.
 // Folder access is bridged to a temporary folder, because a test cannot press the browser's permission prompt.
 const { chromium } = require('playwright');
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os');
-const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'second-brain-')), args = process.argv.slice(2), part = args.find((a) => /^[1234]$/.test(a)), shots = args.find((a) => a !== part);
+const root = path.join(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'second-brain-')), args = process.argv.slice(2), part = args.find((a) => /^[12345]$/.test(a)), shots = args.find((a) => a !== part);
 const install = () => { for (const f of ['index.html', 'js', 'css']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true }); };
 const at = (p) => path.join(dir, ...p);
 const ops = {
@@ -28,8 +28,8 @@ const bridge = () => {
   window.showDirectoryPicker = async () => folder([], 'my-brain');
 };
 if (!part) {
-  fs.rmSync(dir, { recursive: true }); let left = 4;
-  for (const n of ['1', '2', '3', '4']) require('child_process').spawn(process.execPath, [__filename, n, ...args], { stdio: 'inherit' }).on('exit', (code) => { if (code !== 0) process.exitCode = 1; if (!--left && !process.exitCode) console.log('folder test passed'); });
+  fs.rmSync(dir, { recursive: true }); let left = 5;
+  for (const n of ['1', '2', '3', '4', '5']) require('child_process').spawn(process.execPath, [__filename, n, ...args], { stdio: 'inherit' }).on('exit', (code) => { if (code !== 0) process.exitCode = 1; if (!--left && !process.exitCode) console.log('folder test passed'); });
 } else (async () => {
   const browser = await chromium.launch(), errors = []; let page;
   // GitHub, as the page sees it. `hub.key`: private, and opened only by that key.
@@ -196,11 +196,57 @@ if (!part) {
   for (const f of ['AI-GUIDE.md', 'CLAUDE.md']) fs.copyFileSync(path.join(root, f), at([f])); const t = await look(); assert.match(t, /✓App and brain in one folder[^]*✓The AI’s instructions[^]*✗Live notes[^]*✓Updates/); await page.click('#dlg button:text-is("Turn AI on")'); assert.match(await page.textContent('[data-setup]'), /✓Live notes/); await shot('setup-good'); await close();
   await page.close(); fs.mkdirSync(at(['second-brain'])); for (const f of ['index.html', 'js', 'css']) fs.renameSync(at([f]), at(['second-brain', f]));
   const outer = async () => { page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })).newPage(); await page.exposeFunction('disk', (op, ...a) => ops[op](...a)); await page.addInitScript(bridge); await page.route(/^https?:/, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: newest })); await page.goto('file://' + at(['second-brain', 'index.html'])); await page.evaluate(() => { SB.store.remember = async () => {}; }); };
-  await outer(); assert.match(await page.textContent('#w-tree'), /second-brain\/├── index\.html← open this[^]*backup\.json[^]*└── hubs\//); assert.match(await page.textContent('#w-steps'), /same top folder/); await shot('home'); await page.setViewportSize({ width: 390, height: 800 }); await shot('home-390'); await page.setViewportSize({ width: 1440, height: 900 });
+  await outer(); assert.match(await page.textContent('#w-tree'), /second-brain\/├── index\.html← open this[^]*backup\.json[^]*└── projects\//); assert.match(await page.textContent('#w-steps'), /same top folder/); await shot('home'); await page.setViewportSize({ width: 390, height: 800 }); await shot('home-390'); await page.setViewportSize({ width: 1440, height: 900 });
   await page.click('#w-folder'); await page.waitForSelector('[data-setup]'); assert.match(await page.textContent('[data-setup]'), /✗App and brain[^]*one level too deep: it is in “second-brain”, inside “my-brain”/); await shot('setup-wrong');
   await page.click('#dlg .check input'); await close(); await page.click('#btn-store'); await page.click('#dlg button:text-is("Reload from disk")'); await page.waitForTimeout(900); assert(!(await page.evaluate(() => document.querySelector('#dlg').open)), 'unless told not to');
   // When the browser no longer allows it, it says so instead of falling silent.
   await page.evaluate(() => { SB.live.set(true); SB.store.root.keys = () => { throw new DOMException('no', 'NotAllowedError'); }; }); await toast('no longer lets this page into');
+  }
+  if (part === '5') {
+  // The stand-in for a folder is shared by both windows, but cannot be remembered by the browser: the second one opens it by hand.
+  const idle = () => page.waitForTimeout(150), form = async (o) => { for (const k in o) await page.locator('#dlg .f', { hasText: k }).locator('input,textarea').first().fill(o[k]); await page.click('#dlg button[type=submit]'); };
+  const setup = async (p) => { await p.exposeFunction('disk', (op, ...a) => ops[op](...a)); await p.addInitScript(bridge); p.on('pageerror', (e) => !/IDBObjectStore/.test(e.message) && errors.push('window 2: ' + e.message)); p.on('console', (m) => /Could not (follow|look)/.test(m.text()) && errors.push('window 2: ' + m.text())); await p.route(/^https?:/, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: newest })); };
+  const all = (p) => p.evaluate(() => [...SB.db.ents.values()].map(SB.canon).sort()), same = async (a, b) => { for (let n = 0; ; n++) { const [x, y] = [await all(a), await all(b)]; if (JSON.stringify(x) === JSON.stringify(y)) return; if (n > 40) assert.deepStrictEqual(x, y, 'both windows hold the same'); await a.waitForTimeout(50); } };
+  const main = page, shown = (p) => p.evaluate(() => [...SB.map.byId.keys()].sort()), general = await main.evaluate(() => [...SB.db.ents.values()].map((e) => [e.id, e.x, e.y]));
+  for (const width of [1440, 1100, 1000, 900, 801, 600, 390]) { await page.setViewportSize({ width, height: 800 }); await idle(); assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('#bar button')].filter((b) => { const r = b.getBoundingClientRect(); return b.offsetParent && !b.closest('#addmenu,#crumbs') && (r.x < 0 || r.right > innerWidth || !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))); }).map((b) => b.textContent)), [], 'at ' + width); }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A new project opens a window of its own.
+  await page.click('#btn-projects'); await page.click('#dlg button:text-is("New Project…")'); await page.evaluate(() => { window.open = (u, n, f) => { window.opened = [u, n, f]; return {}; }; }); await form({ 'What is it called?': 'My essay' });
+  await until(() => window.opened); const [url, , how] = await page.evaluate(() => window.opened); assert.match(url, /index\.html#\/p\/p-/); assert.match(how, /popup/); assert.strictEqual(fs.readdirSync(at(['projects'])).length, 1);
+  const w = await page.context().newPage(); await setup(w); await w.goto(url); await w.evaluate(() => { SB.store.remember = async () => {}; }); await w.click('#w-folder'); await w.waitForFunction(() => SB.store.ready && document.querySelector('#welcome').hidden);
+  assert.deepStrictEqual(await shown(w), []); assert.match(await w.textContent('#empty'), /My essay[^]*This project is empty/); assert.strictEqual(await w.title(), 'My essay · Second Brain'); page = w; await shot('project-empty');
+  assert.deepStrictEqual([await main.evaluate(() => SB.windows.lead), await w.evaluate(() => SB.windows.lead)], [false, true], 'one window follows the files');
+  // Bring in a quote, with what it is connected to; and a fact alone.
+  await w.click('#e-bring'); await w.click('[data-bring] .kinds button:text-is("Facts")'); const quotes = await w.locator('[data-bring] .item').count(); assert(quotes >= 1); await w.locator('[data-bring] .item').first().click(); await until(() => SB.map.byId.size > 2); await shot('project-bring'); await w.click('[data-bring] button:text-is("Done")'); await idle(); await shot('project');
+  const got = await shown(w), pull = await w.evaluate(() => { const q = SB.all('note').find((n) => n.kind === 'fact' && SB.map.byId.has(n.id)); return [q.id, ...SB.neighbours(q.id)].filter((i) => SB.get(i).type !== 'hub').every((i) => SB.map.byId.has(i)); }); assert(pull); assert(got.length < general.length);
+  await same(main, w); assert.deepStrictEqual(await main.evaluate((g) => g.filter(([i, x, y]) => SB.get(i).x !== x || SB.get(i).y !== y), general), [], 'the whole map keeps its arrangement');
+  // Moved here, not there. Taken out here, kept there. Undone from the other window.
+  const one = got[0], places = () => w.evaluate((i) => SB.at(SB.get(i)), one), p0 = await places(); await w.evaluate((i) => { SB.map.on.move({ ent: SB.get(i), x: 3000, y: 900 }, 0, 0, true); }, one); assert.deepStrictEqual(await places(), { x: 3000, y: 900 }); await same(main, w);
+  await main.click('#btn-undo'); await same(main, w); assert.deepStrictEqual(await places(), p0); assert.strictEqual(await w.evaluate(() => SB.history.redo.length), 1); await main.click('#btn-redo'); await same(main, w);
+  // Something new, written here, is in the project and on the whole map; both windows' work is saved.
+  const n0 = (await shown(w)).length; await w.click('#tools .primary'); await w.click('[data-add=note]'); await form({ 'The note': 'Only an essay thought' }); await until(() => SB.all('note').some((n) => n.body === 'Only an essay thought')); await same(main, w); assert((await shown(w)).length > n0);
+  const fresh = await w.evaluate(() => SB.all('note').find((n) => n.body === 'Only an essay thought').id); assert(await main.evaluate((i) => SB.map.byId.has(i) && SB.get(i).x != null, fresh));
+  // Connected with something from elsewhere: that comes in, with its own connections.
+  const far = await w.evaluate(() => { const n = SB.all('note').find((x) => !SB.map.byId.has(x.id) && SB.connsOf(x.id).length); return { id: n.id, text: SB.title(n).slice(0, 25), near: SB.projects.around(n.id) }; }); assert(far.near.length);
+  await w.evaluate((i) => SB.app.goTo(SB.get(i)), fresh); await w.click('#tools button:text-is("Connect")'); await w.click('#hint button:text-is("From another project…")'); await w.fill('#dlg input', far.text); await w.locator('#dlg .item').first().click(); await w.click('#hint button:text-is("Connect them")'); await form({ 'The idea that connects them': 'Across projects' });
+  await until(([a, b]) => [a, ...b].every((i) => SB.map.byId.has(i)), [far.id, far.near]); await idle(); await shot('project-connected'); await same(main, w); assert(await main.evaluate(() => SB.all('connection').some((c) => c.title === 'Across projects' && c.x != null)));
+  assert.deepStrictEqual(await w.evaluate(() => { const b = [...SB.map.byId.values()].map((n) => ({ x: n.x, y: n.y, ...n.box })); return b.filter((p, i) => b.some((q, j) => j > i && p.x + p.x0 < q.x + q.x1 && p.x + p.x1 > q.x + q.x0 && p.y + p.y0 < q.y + q.y1 && p.y + p.y1 > q.y + q.y0)).length; }), 0, 'no text covers another');
+  const inside = (await shown(w)).length, chosen = await w.evaluate(() => SB.state.sel); await w.click('#panel button:text-is("Take out of this project")'); await idle(); assert.strictEqual((await shown(w)).length, inside - 1); assert(await main.evaluate((i) => SB.map.byId.has(i), chosen)); await same(main, w);
+  // An AI writes while the project is looked at: it goes in there, once, with its place, in both windows.
+  await w.click('#btn-ai'); await w.click('#dlg button:text-is("Close")'); await idle(); assert.strictEqual(await main.textContent('#btn-ai'), 'AI: on'); await w.bringToFront(); await w.waitForTimeout(500); assert.strictEqual(JSON.parse(fs.readFileSync(at(['looking-at.json']), 'utf8')).project, await w.evaluate(() => SB.state.project));
+  write('notes', 'n-ai-p.md', md('n-ai-p', 'note', '', 'Into the essay. [@eco2009infinity, p. 1]')); await until(() => SB.map.byId.has('n-ai-p')); await until(() => SB.get('n-ai-p').x != null); await same(main, w); await w.waitForTimeout(700); assert.strictEqual(await main.evaluate(() => SB.all('source').filter((s) => s.key === 'eco2009infinity').length), 1);
+  const steps = await w.evaluate(() => SB.history.undo.length); assert.strictEqual(await main.evaluate(() => SB.history.undo.length), steps);
+  // It may also put things into a project itself, without a place.
+  const pf = fs.readdirSync(at(['projects']))[0]; await saved(); const out = await w.evaluate(() => SB.all('question').concat(SB.all('note')).find((e) => !SB.map.byId.has(e.id)).id); write('projects', pf, read('projects', pf).replace(/^members: \[/m, 'members: ["' + out + '",')); await until((i) => SB.map.byId.has(i), out); await same(main, w);
+  // Typing in one window arrives in the other, and a deletion stays a deletion, also in the backup.
+  await w.evaluate((i) => SB.app.goTo(SB.get(i)), fresh); await w.locator('#panel textarea').first().fill('Changed in the essay'); await same(main, w); assert.strictEqual(await main.evaluate((i) => SB.get(i).body, fresh), 'Changed in the essay');
+  await main.evaluate((i) => { SB.destroy(SB.get(i)); }, fresh); await same(main, w); await main.evaluate(() => SB.store.flush()); await w.evaluate(() => SB.store.flush()); await w.waitForTimeout(1800); assert(!fs.existsSync(file('notes', fresh + '.md'))); assert(!fs.readFileSync(at(['backup.json']), 'utf8').includes('"id": "' + fresh + '"'));
+  // The project closed: the first window follows the files again. Opened anew from the backup alone, the project is as it was.
+  const was = await w.evaluate(() => SB.canon(SB.projects.now())); await w.evaluate(() => SB.store.flush()); await w.close(); page = main; await until(() => SB.windows.lead); write('notes', 'n-later.md', md('n-later', 'note', '', 'After closing')); await until(() => SB.map.byId.has('n-later')); await saved(); const whole = await state(); await main.close();
+  for (const f of ['projects', 'notes']) fs.rmSync(at([f]), { recursive: true }); await open(); await ready(); assert.deepStrictEqual(await state(), whole); assert.strictEqual(await page.evaluate(() => SB.canon(SB.all('project')[0])), was);
+  // Deleting a project deletes nothing in it.
+  const count = whole.length; await page.evaluate(() => { SB.destroy(SB.all('project')[0]); }); await saved(); assert.strictEqual((await state()).length, count - 1); assert.strictEqual(fs.readdirSync(at(['projects'])).length, 0); await page.click('#btn-undo'); assert.deepStrictEqual(await state(), whole);
+  await page.click('#btn-store'); await page.click('#dlg button:text-is("How it all works")'); await page.click('#dlg summary:has-text("6. Start a project")'); await shot('primer');
   }
   assert.deepStrictEqual(errors, []);
   await browser.close(); fs.rmSync(dir, { recursive: true });

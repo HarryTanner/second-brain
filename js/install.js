@@ -2,7 +2,7 @@
    is anything written, only the app's own files, and if a file that matters cannot be written the old ones are put back. */
 (function (SB) {
   const ins = (SB.install = {}), REPO = 'HarryTanner/second-brain', API = 'https://api.github.com/repos/' + REPO, KEY = 'second-brain-github';
-  const APP = '<title>Second Brain</title>', YOURS = /^(sources|notes|questions|connections|hubs|bibliography|cities|nodes|research|lists|backup[^/]*|looking-at\.json|my-instructions\.md|\.git|\.update-[^/]*)(\/|$)/i, NEEDED = /^(index\.html$|js\/|css\/)/, OWN_DIRS = ['js', 'css', 'docs', 'tests'];
+  const APP = '<title>Second Brain</title>', YOURS = /^(sources|notes|questions|connections|hubs|projects|bibliography|cities|nodes|research|lists|backup[^/]*|looking-at\.json|my-instructions\.md|\.git|\.update-[^/]*)(\/|$)/i, NEEDED = /^(index\.html$|js\/|css\/)/, OWN_DIRS = ['js', 'css', 'docs', 'tests'];
   ins.REPO = REPO; ins.ZIP = 'https://github.com/' + REPO + '/archive/refs/heads/main.zip';
   ins.NEW_KEY = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Second Brain updates', description: 'Lets the app look for its own updates. Read only.', target_name: REPO.split('/')[0], expires_in: '366', contents: 'read' });
 

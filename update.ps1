@@ -49,7 +49,7 @@ function Update-App {
   try {
     foreach ($item in Get-ChildItem -LiteralPath $src -Force) {
       $n = $item.Name; $to = Join-Path $dir $n
-      if ($n -match '^(\.git|sources|notes|questions|connections|hubs|bibliography|cities|nodes|research|lists|backup.*|looking-at\.json|MY-INSTRUCTIONS\.md)$') { continue }
+      if ($n -match '^(\.git|sources|notes|questions|connections|hubs|projects|bibliography|cities|nodes|research|lists|backup.*|looking-at\.json|MY-INSTRUCTIONS\.md)$') { continue }
       if (Test-Path -LiteralPath $to) {
         Move-Item -LiteralPath $to -Destination (Join-Path $old $n)
         if ($n -eq '.claude' -or $n -eq '.codex') {   # your own settings there stay

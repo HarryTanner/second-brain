@@ -41,7 +41,7 @@
           if (!files) { tell('Downloading…'); try { files = await ins.download((i, n) => tell('Downloading ' + many(i, n) + '…')); } catch (e) { failed = true; draw(); throw new Error('Nothing was changed: the update could not be downloaded (' + e.message + '). You can use a ZIP file instead.'); } }
           const skipped = await ins.apply(dir, files, (i, n) => tell('Installing ' + many(i, n) + '…'));
           try { sessionStorage.setItem(KEY, 'You are up to date (version ' + ins.inspect(files).number + ').' + (skipped.length ? ' The browser would not replace ' + skipped.join(', ') + '; the app works without that.' : '')); } catch (e) { /* no message, then */ }
-          await SB.store.flush(); location.reload();
+          await SB.store.flush(); SB.windows.send('reload'); location.reload();
         } catch (e) { busy = false; if (go.b) go.b.disabled = false; if (e.name !== 'AbortError') tell(e.message, true); }
       };
       const pickZip = h('input', { type: 'file', accept: '.zip', hidden: true, 'data-zip': '1', onchange: async () => {
@@ -106,6 +106,7 @@
   };
   up.start = () => {
     try { const done = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); if (done) SB.app.toast(done); } catch (e) { /* nothing to say */ }
+    if (/^#\/p\//.test(location.hash)) return;                            // the main window does this
     up.check(); setInterval(up.due, HOUR / 30); document.addEventListener('visibilitychange', up.due); window.addEventListener('online', up.due);
   };
 })(window.SB);

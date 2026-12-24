@@ -48,3 +48,9 @@ first long title word, lower-cased (`eco2009infinity`).
 - `backup-damaged.json`, `backup-before-update.json`: copies set aside.
 - `looking-at.json`, written only while the AI button is on: `selected` (an id), `text`, `focus`, and `middle` (`x`, `y` of the centre of the view).
 - `js/version.js`: `number` and `news`. The page reads the copy on GitHub as text and never runs it.
+
+## Projects
+
+`projects/p-….md` holds `title`, `members` (what is in it) and `places` (`{"n-one": [120, -40]}`, where each thing stands in that project). The things
+themselves are not copied; their own `x` and `y` are their place on the whole map. A member without a place is given one.
+`brain` in `backup.json` is a random name by which windows open on the same brain recognise one another.

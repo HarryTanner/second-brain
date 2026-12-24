@@ -73,19 +73,19 @@
      place; anything that overlaps nothing does not move. */
   SB.separate = (keep) => {
     const rank = (e) => (e.type === 'hub' ? 0 : e.id === keep ? 1 : 2);
-    const all = [...SB.db.ents.values()].filter((e) => e.x != null)
+    const all = [...SB.db.ents.values()].filter((e) => SB.at(e))
       .sort((a, b) => rank(a) - rank(b) || String(a.created).localeCompare(String(b.created)) || String(a.id).localeCompare(String(b.id)));
     const placed = [];
     let moved = 0;
     for (const e of all) {
       const box = SB.boxOf(e), free = (x, y) => !placed.some((p) => hits(box, x, y, p.box, p.x, p.y));
-      let x = e.x, y = e.y;
+      const at = SB.at(e); let { x, y } = at;
       if (rank(e) !== 1 && !free(x, y)) {
         for (let i = 1; i < 40000; i++) {
-          const a = i * 2.399963, r = 16 * Math.sqrt(i), px = Math.round(e.x + Math.cos(a) * r), py = Math.round(e.y + Math.sin(a) * r);
+          const a = i * 2.399963, r = 16 * Math.sqrt(i), px = Math.round(at.x + Math.cos(a) * r), py = Math.round(at.y + Math.sin(a) * r);
           if (free(px, py)) { x = px; y = py; break; }
         }
-        e.x = x; e.y = y; SB.touch(e); moved++;
+        SB.move(e, x, y); SB.touch(e); moved++;
       }
       placed.push({ box, x, y });
     }

@@ -5,7 +5,7 @@
   const here = () => SB.update.folder(location.href), last = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop();
   const TREE = [['index.html', 'open this in Chrome or Edge'], ['backup.json', 'your brain, in one file'], ['AI-GUIDE.md'], ['CLAUDE.md'], ['AGENTS.md'], ['README.md'], ['update.sh'], ['update.ps1'],
     ['.claude/', 'hidden on a Mac until you press Cmd+Shift+.'], ['.codex/', 'hidden too'], ['css/'], ['js/'], ['docs/'], ['tests/'], ['bibliography/', 'your sources’ details, and Zotero’s file'],
-    ['sources/', 'from here down: your own notes'], ['notes/'], ['questions/'], ['connections/'], ['hubs/']];
+    ['sources/', 'from here down: your own notes'], ['notes/'], ['questions/'], ['connections/'], ['hubs/'], ['projects/']];
   setup.tree = (name) => h('div', { class: 'tree' }, h('div', {}, b((name || last(here()) || 'Second Brain') + '/')), ...TREE.map(([what, why], i) => h('div', {}, h('i', {}, i < TREE.length - 1 ? '├── ' : '└── '), h('span', { class: 'what' }, what), why && h('small', {}, '← ' + why))));
 
   /* Where the app is, if not directly in the folder that was opened. */
@@ -54,6 +54,21 @@
     const r = await setup.look(); if (r.fit || document.querySelector('#dlg').open) return;
     setup.guide();
   };
+  /* The whole app in a few minutes. */
+  setup.primer = () => SB.ui.custom((finish) => {
+    const step = (title, ...items) => h('details', { open: title[0] === '1' }, h('summary', {}, title), h('ol', { class: 'steps' }, ...items.map((x) => h('li', {}, ...[].concat(x)))));
+    return h('div', { 'data-primer': '1' }, h('h2', {}, 'How it all works'), h('div', { class: 'aihelp' },
+      h('p', {}, 'You collect ', b('things'), ' (notes, questions, sources), ', b('connect'), ' them, and the connections are your ideas. Everything is on one map, in one folder of small text files that belong to you.'),
+      step('1. Set it up', 'Put the app and your brain in one folder, as the diagram on the home screen shows.', ['Click ', b('Open or create a brain folder'), ' and choose that folder. Let the browser edit files in it.'], ['It saves by itself: ', b('Saved'), ' appears at the top right. ', b('Settings → Folder set-up'), ' checks that all is well.']),
+      step('2. Write things down', ['Click ', b('+ Add'), ', then ', b('Note'), '. Say whether it is an observation, a quote or a fact.'], 'Choose the source it comes from and give the page, or leave that empty.', [b('Question'), ' is for what you want to find out. You can add anything at any time.'], ['Click a thing on the map to read or change it at the right. ', b('↶'), ' undoes any step, even tomorrow.']),
+      step('3. Bring your sources', [b('Bibliography → Sync with Zotero…'), ' brings in your library and keeps it up to date.'], ['Or choose ', b('Add a source…'), ' and fill it in as in Zotero.'], ['In any text, ', b('Cite a source…'), ' puts in the reference with its page.']),
+      step('4. Connect', ['Click ', b('Connect'), ', click two or more things, then ', b('Connect them'), '.'], 'Say in a line what joins them. That line is the idea. You can connect connections, too.', ['A ', b('Hub'), ' is a name for a group. Things can be in several.']),
+      step('5. Move around', 'Drag the background to move, scroll to zoom, drag a thing to put it elsewhere.', ['Double-click a thing to see only what it touches; ', b('Show everything'), ' leads back.'], ['Press ', b('/'), ' to search.']),
+      step('6. Start a project', ['Click ', b('Projects → New Project…'), ' and name it: an essay, a chapter, a talk. It opens in its own window.'], ['There, ', b('Bring in…'), ' lists every quote, fact, observation, question and source you have. What you choose comes with what it is connected to.'], ['Connect something in it with something from another project (', b('Connect → From another project…'), '), and that comes in too, with its own connections.'], 'Nothing is copied: change a note in one window and it changes in all of them. Each project keeps its own arrangement. The whole map shows everything.', ['To let something go, choose ', b('Take out of this project'), '. It is kept everywhere else.']),
+      step('7. Work with an AI', ['Press ', b('AI: off'), ' at the top. It turns on and opens a guide for Claude or ChatGPT.'], 'Open the same folder there and talk: “Make notes on this PDF, with page numbers.” What it writes appears here at once, with a dashed ring, and you can undo it.', 'If you are looking at a project, what it writes goes into that project.'),
+      step('8. Keep it safe and up to date', ['Your whole brain is also in ', b('backup.json'), '. If other files are lost, it is rebuilt from that. ', b('Settings → Download a backup'), ' gives you a copy to keep elsewhere.'], ['When there is a new version the page tells you. Click ', b('Update now'), '; your notes stay as they are.'])),
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'primary', onclick: () => finish(null) }, 'Close')));
+  });
   /* The home screen. */
   setup.home = () => {
     const name = last(here());

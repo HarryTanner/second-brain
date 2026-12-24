@@ -36,10 +36,10 @@
 </div>
 
 <section id="empty" class="card" hidden>
-  <h1>An empty sky</h1>
-  <p>Start anywhere. Add a source, a note or a question; connect them when you see how they belong together.</p>
+  <h1 id="e-title">An empty sky</h1>
+  <p id="e-text">Start anywhere. Add a source, a note or a question; connect them when you see how they belong together.</p>
   <div class="row"><button id="e-note" class="primary">Write a Note</button><button id="e-question">Ask a Question</button><button id="e-source">Add a Source</button></div>
-  <div class="row" style="margin-top:10px"><button id="e-example" class="ghost">Load a small example</button></div>
+  <div class="row" style="margin-top:10px"><button id="e-bring" class="primary" hidden>Bring in what you already have…</button><button id="e-example" class="ghost">Load a small example</button></div>
 </section>
 
 <section id="welcome" class="card">
@@ -50,7 +50,7 @@
     <button id="w-folder" class="primary">Open or create a brain folder</button>
     <button id="w-browser">Try it in this browser’s private storage</button>
   </div>
-  <div class="home"><div><ol id="w-steps" class="steps"></ol><p id="w-where" class="path"></p></div><div id="w-tree"></div></div>
+  <div class="home"><div><ol id="w-steps" class="steps"></ol><p id="w-where" class="path"></p><p><button id="w-primer">How it all works, step by step</button></p></div><div id="w-tree"></div></div>
   <small id="w-note" class="muted">A complete <b>backup.json</b> is kept in the folder and rewritten after every change; if your files go missing, the brain is rebuilt from it. Settings → Folder set-up checks all of this for you.</small>
 </section>
 
@@ -68,6 +68,8 @@
 <script src="js/scenes.js"></script>
 <script src="js/history.js"></script>
 <script src="js/live.js"></script>
+<script src="js/windows.js"></script>
+<script src="js/projects.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/zotero.js"></script>
 <script src="js/example.js"></script>

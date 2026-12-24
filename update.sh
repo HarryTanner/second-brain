@@ -44,7 +44,7 @@ main() {
   for p in "$SRC"/* "$SRC"/.[!.]*; do
     [ -e "$p" ] || continue
     n=$(basename "$p")
-    case $n in .git|sources|notes|questions|connections|hubs|bibliography|cities|nodes|research|lists|backup*|looking-at.json|MY-INSTRUCTIONS.md) continue ;; esac
+    case $n in .git|sources|notes|questions|connections|hubs|projects|bibliography|cities|nodes|research|lists|backup*|looking-at.json|MY-INSTRUCTIONS.md) continue ;; esac
     if [ -e "$DIR/$n" ]; then
       mv "$DIR/$n" "$TMP/old/$n" || undo
       case $n in .claude|.codex) cp -Rp "$TMP/old/$n" "$DIR/$n" && cp -Rp "$p/." "$DIR/$n/" || undo; continue ;; esac   # your own settings there stay

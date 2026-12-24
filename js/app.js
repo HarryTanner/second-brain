@@ -2,13 +2,13 @@
 (function (SB) {
   const { h } = SB, $ = (s) => document.querySelector(s);
   const S = (SB.state = { focus: null, sel: null, connect: null, pick: null, showAI: true, extra: new Set(), cams: {}, routed: false });
-  const LABEL = { source: 'Source', note: 'Note', question: 'Question', connection: 'Connection', hub: 'Hub' };
+  const LABEL = { source: 'Source', note: 'Note', question: 'Question', connection: 'Connection', hub: 'Hub', project: 'Project' };
   const snap = (v) => Math.round(v / SB.GRID) * SB.GRID;
   let map, crumbKey = null;
   const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
 
   /* ------------------------------------------------------------------ views */
-  const viewKey = () => S.focus || 'universe';
+  const viewKey = () => S.focus || 'universe', base = () => '#/' + (S.project ? 'p/' + encodeURIComponent(S.project) + '/' : '');
   function refresh() {
     const sel = SB.get(S.sel);
     map.sel = S.sel;
@@ -19,7 +19,13 @@
   function route() {
     if (S.routed) S.cams[viewKey()] = { ...map.cam };
     S.routed = true;
-    const m = /^#\/f\/(.+)$/.exec(location.hash), e = m && SB.get(decodeURIComponent(m[1]));
+    const at = /^#\/p\/([^/]+)/.exec(location.hash), p = at && SB.get(decodeURIComponent(at[1]));
+    if (S.project && S.project !== (p && p.id)) S.cams = {};
+    S.project = SB.space = p && p.type === 'project' ? p.id : null;
+    if (S.project) SB.projects.tidy(p);
+    document.title = S.project ? SB.title(p) + ' · Second Brain' : 'Second Brain'; document.body.classList.toggle('project', !!S.project);
+    if (at && !S.project) toast('That project is not here any more. This is the whole map.');
+    const m = /\/f\/(.+)$/.exec(location.hash), e = m && SB.get(decodeURIComponent(m[1]));
     S.focus = e ? e.id : null;
     S.connect = S.pick = null; S.extra = new Set();
     if (e && !SB.get(S.sel)) S.sel = e.id;
@@ -29,41 +35,57 @@
     chrome(true); renderPanel();
   }
   /* Focus: show only one thing and what it touches. */
-  const focusOn = (id) => { S.sel = id; delete S.cams[id]; if (location.hash === '#/f/' + id) route(); else location.hash = '#/f/' + id; };
-  const showAll = () => { if (location.hash === '#/' || location.hash === '') route(); else location.hash = '#/'; };
+  const focusOn = (id) => { S.sel = id; delete S.cams[id]; const to = base() + 'f/' + id; if (location.hash === to) route(); else location.hash = to; };
+  const showAll = () => { const to = base(); if (location.hash === to || (!S.project && location.hash === '')) route(); else location.hash = to; };
   const select = (id) => { S.sel = id; if (S.focus || (SB.get(id) || {}).type === 'hub' || map.marks.size) refresh(); else { map.sel = id; map.draw(); } renderPanel(); };
+  const where = (e) => { const a = SB.at(e) || { x: 0, y: 0 }; return { x: a.x, y: a.y }; };
+  /* Into the project of this window: things from elsewhere, each with what it is connected to. */
+  function bringIn(ids, anchor) {
+    const got = []; for (const id of ids) got.push(...SB.projects.pull(id, spot(anchor && SB.at(anchor) ? anchor : null), null));
+    refresh(); if (got.length) { S.sel = ids[0]; refresh(); renderPanel(); map.show(ids[0]); map.flash(got); toast('Brought in ' + (got.length === 1 ? 'one thing.' : got.length + ' things.'), true); }
+    return got;
+  }
   /* Go to wherever a thing is. */
   function goTo(e) {
     if (!e) return;
+    if (e.type === 'project') return SB.projects.open(e);
+    if (!SB.projects.has(e.id)) return toast('“' + SB.clip(SB.title(e), 50) + '” is not in this project.', () => bringIn([e.id]), 'Bring it in');
     S.sel = e.id;
     const visible = map.byId.has(e.id);
-    if (S.focus && !visible) { S.cams.universe = { x: e.x, y: e.y, k: 1 }; return showAll(); }
+    if (S.focus && !visible) { S.cams.universe = { ...where(e), k: 1 }; return showAll(); }
     refresh(); renderPanel();
-    if (!visible || map.cam.k < 0.5) map.fly(e.x, e.y, Math.max(map.cam.k, 0.9));
+    if (!visible || map.cam.k < 0.5) map.fly(where(e).x, where(e).y, Math.max(map.cam.k, 0.9));
   }
 
   /* ------------------------------------------------------------------ top bar */
   function chrome(force) {
-    const f = SB.get(S.focus), key = (f ? f.id + SB.title(f) : '') + '|' + !!S.connect + (S.connect ? S.connect.ids.length : '') + '|' + S.pick;
-    $('#empty').hidden = !!SB.db.ents.size || !SB.store.root;
+    const f = SB.get(S.focus), key = (SB.projects.now() ? SB.title(SB.projects.now()) : '') + (f ? f.id + SB.title(f) : '') + '|' + !!S.connect + (S.connect ? S.connect.ids.length : '') + '|' + S.pick;
+    const pr = SB.projects.now();
+    $('#empty').hidden = !!(pr ? SB.members(pr).length : SB.db.ents.size) || !SB.store.root;
+    $('#e-title').textContent = pr ? SB.title(pr) : 'An empty sky'; $('#e-bring').hidden = !pr; $('#e-example').hidden = !!pr;
+    $('#e-text').textContent = pr ? 'This project is empty. Bring in quotes, facts, observations or sources you already have, or start something new.' : 'Start anywhere. Add a source, a note or a question; connect them when you see how they belong together.';
     const ai = $('#l-ai'); ai.hidden = ![...SB.db.ents.values()].some(SB.isAI); ai.lastChild.textContent = S.showAI ? 'Written by AI' : 'AI hidden';
     const H = SB.history, u = H.undo[H.undo.length - 1], d = H.redo[H.redo.length - 1];
     $('#btn-undo').disabled = !u; $('#btn-undo').title = u ? 'Undo: ' + u.label + ' (Ctrl+Z)' : 'Nothing to undo';
     $('#btn-redo').disabled = !d; $('#btn-redo').title = d ? 'Do again: ' + d.label + ' (Ctrl+Shift+Z)' : 'Nothing to do again';
     if (!force && key === crumbKey) return;
     crumbKey = key;
-    fill($('#crumbs'), h('button', { onclick: () => (S.focus ? showAll() : map.fit(true)) }, 'Everything'),
+    fill($('#crumbs'), pr ? h('button', { title: 'This project: rename or delete it', onclick: () => (S.focus ? showAll() : SB.projects.edit(pr)) }, 'Project: ' + SB.clip(SB.title(pr), 40)) : h('button', { onclick: () => (S.focus ? showAll() : map.fit(true)) }, 'Everything'),
       f && h('span', {}, '›'), f && h('b', { title: SB.title(f) }, LABEL[f.type] + ': ' + SB.clip(SB.title(f), 34)));
     const menu = h('div', { id: 'addmenu', hidden: true }, ADD.map(([type, label, key2, fn]) => h('button', { 'data-add': type, onclick: () => { menu.hidden = true; fn(); } }, label, key2 && h('kbd', {}, key2))));
     fill($('#tools'), h('div', { class: 'rel' }, h('button', { class: 'primary', title: 'Add anything, anywhere', onclick: (ev) => { ev.stopPropagation(); menu.hidden = !menu.hidden; } }, '+ Add'), menu),
       h('button', { class: S.connect ? 'on' : '', title: 'Join two or more things (C)', onclick: startConnect }, 'Connect'),
+      pr ? h('button', { id: 'btn-bring', title: 'Use anything from your other projects, the whole map or your bibliography', onclick: bringMany }, 'Bring in…') : h('button', { id: 'btn-projects', title: 'Projects open in windows of their own and use the same notes and sources', onclick: SB.projects.list }, 'Projects'),
       f && h('button', { onclick: showAll }, 'Show everything'));
     const hint = $('#hint');
     hint.hidden = !(S.connect || S.pick);
     if (S.connect) fill(hint, S.connect.ids.length + ' chosen. Click two or more things to connect — items or other connections.',
+      pr && h('button', { onclick: connectElsewhere }, 'From another project…'),
       h('button', { class: 'primary', disabled: S.connect.ids.length < 2, onclick: finishConnect }, 'Connect them'), h('button', { onclick: cancelModes }, 'Cancel'));
     if (S.pick) fill(hint, 'Click things to add or remove them from “' + SB.clip(SB.title(SB.get(S.pick)), 40) + '”.', h('button', { class: 'primary', onclick: cancelModes }, 'Done'));
   }
+  const bringMany = async () => { await SB.projects.bring(() => spot(), (e) => (e.type === 'note' ? (e.kind || 'observation').replace(/^./, (c) => c.toUpperCase()) : LABEL[e.type])); refresh(); renderPanel(); map.fit(true); };
+  async function connectElsewhere() { const id = await SB.ui.pick('Connect with something from elsewhere', pickable(ANY, S.connect.ids).filter((x) => !SB.projects.has(x.id)), { message: 'It comes into this project, with what it is connected to.' }); if (typeof id === 'string' && S.connect) { S.connect.ids.push(id); refresh(); } }
   function cancelModes() { S.connect = S.pick = null; refresh(); renderPanel(); }
   const toggle = (arr, id) => { const i = arr.indexOf(id); i < 0 ? arr.push(id) : arr.splice(i, 1); };
 
@@ -92,14 +114,14 @@
     if (S.connect) { if (e && e.type !== 'hub') { toggle(S.connect.ids, e.id); refresh(); } return; }
     if (!e) return select(S.focus);
     select(e.id);
-    if (e.type === 'hub' && map.cam.k < 0.4) map.fly(e.x, e.y, 0.7);
+    if (e.type === 'hub' && map.cam.k < 0.4) map.fly(where(e).x, where(e).y, 0.7);
   }
   function onMove(n, dx, dy, done) {
     const e = n.ent;
-    e.x = n.x; e.y = n.y;
+    SB.move(e, n.x, n.y);
     if (e.type === 'hub') {
       const moved = new Set();   // a hub carries its members, and the members of its connections' diamonds stay put
-      for (const m of SB.members(e)) if (m.x != null && !moved.has(m.id)) { moved.add(m.id); m.x += dx; m.y += dy; if (done) SB.touch(m); }
+      for (const m of SB.members(e)) { const a = SB.at(m); if (a && !moved.has(m.id)) { moved.add(m.id); SB.move(m, a.x + dx, a.y + dy); if (done) SB.touch(m); } }
       refresh();
     }
     if (done) { SB.touch(e); if (SB.separate(e.id)) refresh(); }
@@ -114,7 +136,7 @@
   /* ------------------------------------------------------------------ actions
      Anything can be added at any time. `from` is what the new thing springs from (optional). */
   function spot(from, wide) {
-    if (from && from.x != null) return SB.freeSpot(from.x + 140, from.y + 100, wide);
+    const a = from && SB.at(from); if (a) return SB.freeSpot(a.x + 140, a.y + 100, wide);
     return SB.freeSpot(map.cam.x - (map.padRight || 0) / 2 / map.cam.k, map.cam.y, wide);
   }
   const follows = (o) => (o ? 'Follows from “' + SB.clip(SB.title(o), 70) + '” and will be connected to it.' : null);
@@ -128,12 +150,13 @@
     SB.separate();
     refresh(); select(e.id);
     if (!map.byId.has(e.id)) return;
-    const [sx, sy] = map.toScreen(e.x, e.y);
-    if (sx < 60 || sx > map.w - (map.padRight || 0) - 200 || sy < 80 || sy > map.h - 60) map.fly(e.x + (map.padRight || 0) / 2 / map.cam.k, e.y);
+    const at = where(e), [sx, sy] = map.toScreen(at.x, at.y);
+    if (sx < 60 || sx > map.w - (map.padRight || 0) - 200 || sy < 80 || sy > map.h - 60) map.fly(at.x + (map.padRight || 0) / 2 / map.cam.k, at.y);
   }
   /* A source's place on the map (made on first use). */
   function placeSource(key, near) {
     let s = SB.sourceEnt(key);
+    if (s && !SB.projects.has(s.id)) SB.projects.join([s.id], spot(near));
     if (!s) { const [x, y] = spot(near); s = SB.create('source', { key, x, y }); S.extra.add(s.id); }
     return s;
   }
@@ -215,6 +238,7 @@
       { name: 'body', label: 'Describe the connection (optional)', type: 'textarea', rows: 3 }], 'Connect', ids.map((id) => '“' + SB.clip(SB.title(SB.get(id)), 40) + '”').join('  ↔  '));
     S.connect = null;
     if (!v) return refresh();
+    if (S.project) for (const id of ids) if (!SB.projects.has(id)) SB.projects.pull(id, spot(SB.get(ids.find(SB.projects.has))));   // with what it is connected to
     const c = SB.centre(ids.map(SB.get)) || [map.cam.x, map.cam.y], [x, y] = SB.freeSpot(c[0], c[1], v.title ? 200 : 60);
     settle(SB.create('connection', { title: v.title || undefined, body: v.body, members: ids, x, y }));
   }
@@ -222,7 +246,7 @@
     ['connection', 'Connection', 'C', () => startConnect()], ['hub', 'Hub', 'H', () => addHub()]];
 
   const pickable = (types, except) => [...SB.db.ents.values()].filter((e) => types.includes(e.type) && !except.includes(e.id))
-    .map((e) => ({ id: e.id, label: SB.title(e), badge: LABEL[e.type], sub: SB.hubsOf(e.id).map((x) => x.title).join(', ') }));
+    .map((e) => ({ id: e.id, label: SB.title(e), badge: LABEL[e.type], sub: [...(S.project && !SB.projects.has(e.id) ? ['not in this project yet'] : []), ...SB.hubsOf(e.id), ...SB.projects.of(e.id)].map((x) => x.title || x).join(', ') }));
   const ANY = ['question', 'note', 'source', 'connection'];
   async function connectTo(e) {
     const id = await SB.ui.pick('Connect to…', pickable(ANY, [e.id]), { message: 'Anything, anywhere — including another connection.' });
@@ -230,12 +254,17 @@
   }
   async function addMember(g) {
     const id = await SB.ui.pick('Add to “' + SB.clip(SB.title(g), 30) + '”', pickable(ANY, [g.id, ...(g.members || [])]));
-    if (typeof id === 'string') { g.members = [...(g.members || []), id]; SB.touch(g); refresh(); renderPanel(); }
+    if (typeof id === 'string') { if (!SB.projects.has(id)) SB.projects.pull(id, spot(g)); g.members = [...(g.members || []), id]; SB.touch(g); refresh(); renderPanel(); }
   }
   async function addToHub(e) {
     const r = await SB.ui.pick('Add to which Hub?', pickable(['hub'], SB.hubsOf(e.id).map((x) => x.id)), { actions: [['New Hub…', 'new']], empty: 'No other Hubs yet.' });
     if (r && r.action) return addHub();
     if (typeof r === 'string') { const hub = SB.get(r); hub.members = [...(hub.members || []), e.id]; SB.touch(hub); refresh(); renderPanel(); }
+  }
+  async function addToProject(e) {
+    const r = await SB.ui.pick('Add to which project?', SB.all('project').filter((p) => !(p.members || []).includes(e.id)).map((p) => ({ id: p.id, label: SB.title(p) })), { actions: [['New Project…', 'new']], empty: 'No other projects yet.', message: 'With what it is connected to.' });
+    if (r && r.action) return SB.projects.create(e);
+    if (typeof r === 'string') { const n = SB.inSpace(r, () => SB.projects.pull(e.id, SB.centre(SB.members(SB.get(r))) || [0, 0]).length); renderPanel(); toast('Added to “' + SB.clip(SB.title(SB.get(r)), 40) + '”' + (n > 1 ? ', with ' + (n - 1) + ' connected.' : '.'), () => SB.projects.open(SB.get(r)), 'Open it'); }
   }
   /* Insert [@key, page] at the cursor of a text box. */
   async function cite(e, ta) {
@@ -444,7 +473,7 @@
       const renderCited = () => { const cs = SB.citing(e.key); list.replaceChildren(h('h3', {}, 'Cited by · ' + cs.length), ...cs.map((c) => row(c, (SB.citesOf(c).find((x) => x.key === e.key) || {}).locator || LABEL[c.type]))); };
       const add = () => {
         if (!ta.value.trim()) return;
-        const [x, y] = SB.freeSpot(e.x, e.y - 100);
+        const [x, y] = SB.freeSpot(where(e).x, where(e).y - 100);
         const n = SB.create('note', { kind: kind.value, body: ta.value.trim() + ' ' + SB.citeMark(e.key, loc.value.trim()), x, y });
         const f = SB.get(S.focus); if (f && f.type === 'hub') { f.members = [...(f.members || []), n.id]; SB.touch(f); }
         S.extra.add(n.id); SB.separate(); ta.value = ''; refresh(); renderCited(); ta.focus();
@@ -474,6 +503,11 @@
         h('div', { class: 'row' }, h('button', { onclick: () => connectTo(e) }, '+ Connect to…'))));
       p.append(section('Hubs', SB.hubsOf(e.id).map(chip), h('button', { onclick: () => addToHub(e) }, '+ Add to a Hub')));
     }
+    const mine = SB.projects.of(e.id), more = S.project ? SB.projects.around(e.id) : [];
+    p.append(section('Projects', mine.map((x) => (x.id === S.project ? h('span', { class: 'badge' }, 'This project') : chip(x))), h('div', { class: 'row' },
+      more.length > 0 && h('button', { 'data-pull': '1', title: 'Its connections, what they join and the sources it cites, from anywhere', onclick: () => { const got = SB.projects.join(more, spot(e), e); refresh(); renderPanel(); map.flash(got); map.fit(true); toast('Brought in ' + got.length + (got.length === 1 ? ' thing.' : ' things.'), true); } }, 'Bring in what it is connected to (' + more.length + ')'),
+      S.project ? h('button', { title: 'It is kept everywhere else', onclick: () => { SB.projects.leave(e.id); if (S.focus === e.id) return showAll(); S.sel = null; refresh(); renderPanel(); toast('Taken out of this project, and kept everywhere else.', true); } }, 'Take out of this project')
+        : h('button', { onclick: () => addToProject(e) }, '+ Add to a project'))));
     p.append(section(e.type === 'hub' ? 'Add to this Hub' : 'Follow on from this', h('div', { class: 'row' },
       ADD.slice(0, 3).map(([t, label, , fn]) => h('button', { 'data-follow': t, onclick: () => fn(e) }, '+ ' + label)))));
     p.append(h('div', { class: 'p-foot' }, h('small', { class: 'muted' }, 'Created ' + String(e.created || '').slice(0, 10) + ' · ' + e.id), h('button', { class: 'danger', onclick: () => remove(e) }, 'Delete')));
@@ -495,27 +529,44 @@
   /* What “this one” and “here” mean to an AI beside you. */
   function noteLooking() {
     const e = SB.get(S.sel), k = map.cam.k;
-    SB.store.writeLooking(JSON.stringify({ selected: e ? e.id : null, text: e ? SB.clip(full(e), 200) : null, focus: S.focus, middle: { x: Math.round(map.cam.x - map.padRight / 2 / k), y: Math.round(map.cam.y) } }, null, 1) + '\n');
+    SB.store.writeLooking(JSON.stringify({ selected: e ? e.id : null, text: e ? SB.clip(full(e), 200) : null, at: e && where(e), project: S.project || null, focus: S.focus, middle: { x: Math.round(map.cam.x - map.padRight / 2 / k), y: Math.round(map.cam.y) } }, null, 1) + '\n');
   }
   function noteView() {
     if (!SB.store.ready) return;
-    SB.store.view = { cam: { ...map.cam }, focus: S.focus, sel: S.sel, showAI: S.showAI };
-    if (SB.live.on) { clearTimeout(lookTimer); lookTimer = setTimeout(noteLooking, 250); }
-    clearTimeout(viewTimer); viewTimer = setTimeout(SB.store.backupSoon, 1000);
+    if (SB.live.on && SB.windows.lead) { clearTimeout(lookTimer); lookTimer = setTimeout(noteLooking, 250); }
+    if (S.project) return;                                              // the backup remembers the main window's place
+    const view = (SB.store.view = { cam: { ...map.cam }, focus: S.focus, sel: S.sel, showAI: S.showAI });
+    clearTimeout(viewTimer); viewTimer = setTimeout(() => { SB.store.backupSoon(); SB.windows.send('view', { view }); }, 1000);
   }
   /* ------------------------------------------------------------------ an AI working in the same folder */
   const spotNow = () => { const k = map.cam.k; return [map.cam.x - (map.padRight || 0) / 2 / k, map.cam.y]; };
-  function outside(r) {
-    const done = SB.live.take(r, spotNow);
-    if (!done.any) return;
-    for (const id of done.ids) S.extra.add(id);
-    if (S.focus && !SB.get(S.focus)) { S.focus = null; showAll(); }
+  function redraw() {
     // Redraw the panel without taking the cursor away from someone who is typing in it, or losing what is not saved yet.
     const p = $('#panel'), at = document.activeElement, boxes = () => [...p.querySelectorAll('input,textarea,select')], was = boxes(), i = was.indexOf(at), drafts = was.map((b) => (b.dataset.draft ? b.value : null)), top = p.scrollTop;
     const sel = i >= 0 && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
     refresh(); renderPanel(); p.scrollTop = top;
     const now = boxes(); drafts.forEach((v, n) => { if (v != null && now[n] && now[n].dataset.draft) now[n].value = v; });
     if (i >= 0 && now[i]) { now[i].focus({ preventScroll: true }); if (sel) now[i].setSelectionRange(sel[0], sel[1]); }
+    return { i };
+  }
+  /* Something was changed in another window. */
+  function heard(ids) {
+    if (S.project && !SB.get(S.project)) return showAll();
+    if (S.focus && !SB.get(S.focus)) return showAll();
+    if (S.sel && !SB.get(S.sel)) S.sel = null;
+    aiButton(); redraw(); map.flash(ids.filter((id) => map.byId.has(id))); if (bibRender) bibRender(); if (SB.zotero.onChange) SB.zotero.onChange();
+  }
+  function outside(r) {
+    const done = SB.inSpace(null, () => SB.live.take(r, S.project ? () => SB.centre(SB.members(SB.get(S.project))) || [0, 0] : spotNow));
+    if (!done.any) return;
+    if (S.project && !SB.get(S.project)) return showAll();
+    if (S.project && done.added.length) {   // made while you look at this project, so it belongs here
+      const made = done.added.filter((e) => e.type !== 'project').map((e) => e.id), cited = made.flatMap((id) => SB.citesOf(SB.get(id)).map((c) => (SB.sourceEnt(c.key) || {}).id)).filter(Boolean);
+      done.ids.push(...SB.projects.join(made, spotNow(), SB.get(S.sel)), ...SB.projects.join(cited, spotNow())); SB.commit(done.label + ' (from the folder)', done.key, true);
+    }
+    for (const id of done.ids) S.extra.add(id);
+    if (S.focus && !SB.get(S.focus)) { S.focus = null; showAll(); }
+    const { i } = redraw();
     const here = done.ids.filter((id) => map.byId.has(id)), last = here[here.length - 1];
     map.flash(here);
     if (last && !S.connect && !S.pick && i < 0 && !$('#dlg').open) map.show(last);
@@ -587,11 +638,12 @@
   async function start(handle, kind) {
     const backup = await SB.store.readBackup(handle), foreign = SB.store.foreign(backup);   // before anything is written there
     if (foreign) return toast('That folder was not opened, so nothing in it is overwritten. ' + foreign + ' Choose another folder.');
-    if (SB.store.ready) await SB.store.flush();
-    clearTimeout(viewTimer); clearTimeout(lookTimer); SB.store.ready = false;
+    if (SB.store.ready) { await SB.store.flush(); SB.windows.leave(); }
+    SB.space = null; clearTimeout(viewTimer); clearTimeout(lookTimer); SB.store.ready = false;
     SB.store.open(handle, kind); SB.store.remember({ kind, handle: kind === 'folder' ? handle : null });
     SB.live.reset(); SB.db.ents = new Map(); SB.bib.texts = new Map(); SB.bib.linked.clear(); SB.db.sources.clear();
     for (const n of (backup && Array.isArray(backup.zotero) && backup.zotero) || []) if (typeof n === 'string' && n !== SB.bib.LOCAL) SB.bib.linked.add(n);
+    SB.store.brain = (backup && typeof backup.brain === 'string' && backup.brain) || Math.random().toString(36).slice(2) + Date.now().toString(36);
     const old = await SB.store.isLegacy(), loaded = old ? await SB.store.loadLegacy() : null, read = await SB.store.pull();
     const dead = read.files.filter((f) => f.raw.deleted === true), kept = (backup && !backup.damaged && backup.entities) || [], put = (e) => SB.db.ents.set(e.id, e);
     if (old) SB.migrate(loaded).forEach(put);                                 // a brain from the first version: rewritten in the flat format below
@@ -608,7 +660,7 @@
     SB.db.ents = ents; SB.bib.texts = texts; SB.bib.load();
     const zotero = was.size ? SB.zotero.after(was) : '';                      // what Zotero did while this page was closed
     // A file with a mistake in it stays as it is, for whoever made the mistake to correct; the map shows what the backup has.
-    const fine = (dir, name, base) => !read.bad.has(dir + '/' + name) || (base(), false), DIR = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
+    const fine = (dir, name, base) => !read.bad.has(dir + '/' + name) || (base(), false), DIR = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs', project: 'projects' };
     for (const e of old ? ents.values() : took.ents) if (fine(DIR[e.type], e.id + '.md', () => SB.store.disk.set(e.id, SB.canon(e)))) SB.store.queueSave(e);
     for (const f of took.bib) if (fine('bibliography', f.name, () => SB.store.diskBib.set(f.name, f.text))) SB.store.queueBib(f.name, f.text);
     for (const f of dead) { const e = SB.get(f.id); if (e) SB.destroy(e); SB.store.remove(f.raw); }
@@ -628,14 +680,15 @@
     else if (zotero) toast(zotero);
     $('#welcome').hidden = true;
     $('#btn-store').title = 'Settings, backups and updates. Kept in: ' + SB.store.name;
-    S.cams = {}; S.routed = false; S.sel = null; S.showAI = true;
-    if (view) {   // carry on where you left off
+    S.cams = {}; S.routed = false; S.sel = null; S.project = null; S.showAI = true;
+    if (/^#\/p\//.test(location.hash)) { if (view) S.showAI = view.showAI !== false; }
+    else if (view) {   // carry on where you left off
       const f = SB.get(view.focus) ? view.focus : null;
       S.sel = SB.get(view.sel) ? view.sel : null; S.showAI = view.showAI !== false;
       if (view.cam && view.cam.k > 0 && isFinite(view.cam.x + view.cam.y + view.cam.k)) S.cams[f || 'universe'] = view.cam;
       history.replaceState(null, '', f ? '#/f/' + f : '#/');
     }
-    route(); SB.live.kick(); SB.setup.check().catch((e) => console.warn(e));
+    route(); SB.windows.join(); SB.live.kick(); if (!S.project) SB.setup.check().catch((e) => console.warn(e));
   }
   const openFolder = async () => { try { await start(await SB.store.pickFolder(), 'folder'); } catch (e) { if (e.name !== 'AbortError') toast('Could not open that folder: ' + e.message); } };
   const openBrowser = async () => start(await SB.store.browserRoot(), 'browser');
@@ -643,13 +696,15 @@
     const browser = SB.store.kind === 'browser', folder = SB.store.canPickFolder();
     const r = await SB.ui.pick('Settings', [], { empty: 'Kept in: ' + SB.store.name + '. ' + (browser
       ? 'Stored privately inside this browser. Copy it to a folder to get the Markdown files.' : 'Every source, note, question, connection and hub is a Markdown file in this folder. Changes made to the files by another program, such as an AI, appear here by themselves while the AI button is on.'),
-      actions: [folder && ['Open another folder…', 'folder'], !browser && ['Use browser storage', 'browser'], folder && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload'], ['Folder set-up', 'setup'], ['Sync with Zotero…', 'zotero'], ['Check for an update', 'update']].filter(Boolean),
+      actions: [folder && ['Open another folder…', 'folder'], !browser && ['Use browser storage', 'browser'], folder && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload'], ['How it all works', 'primer'], ['Folder set-up', 'setup'], ['Projects…', 'projects'], ['Sync with Zotero…', 'zotero'], ['Check for an update', 'update']].filter(Boolean),
       message: 'A complete copy is kept in ' + SB.store.BACKUP + (browser ? ' inside this storage; download it to keep it safe.' : ' in this folder and rewritten after every change. If the other files go missing, they are rebuilt from it the next time you open the folder.') });
     if (!r || !r.action) return;
     await SB.store.flush();
     if (r.action === 'update') return SB.update.check(true);
     if (r.action === 'zotero') return SB.zotero.guide();
     if (r.action === 'setup') return SB.setup.guide();
+    if (r.action === 'primer') return SB.setup.primer();
+    if (r.action === 'projects') return SB.projects.list();
     if (r.action === 'folder') openFolder();
     if (r.action === 'browser') openBrowser();
     if (r.action === 'reload') start(SB.store.root, SB.store.kind);
@@ -669,7 +724,7 @@
     $('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('#results .item'); b && b.click(); } if (e.key === 'Escape') { e.target.value = ''; search(); e.target.blur(); } });
     $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = settings; $('#btn-ai').onclick = toggleAI; $('#btn-undo').onclick = () => step(-1); $('#btn-redo').onclick = () => step(1);
     SB.store.onOutside = outside; SB.setup.home();
-    SB.store.onTrouble = (t, ask) => toast(t + ' New notes cannot appear until this is put right.', ask ? async () => { if ((await SB.store.root.requestPermission({ mode: 'readwrite' })) === 'granted') { toast('Thank you. The folder is followed again.'); SB.live.kick(); } } : SB.setup.guide, ask ? 'Allow it' : 'What to do'); SB.live.start(); aiButton(); SB.update.start();
+    SB.store.onTrouble = (t, ask) => toast(t + ' New notes cannot appear until this is put right.', ask ? async () => { if ((await SB.store.root.requestPermission({ mode: 'readwrite' })) === 'granted') { toast('Thank you. The folder is followed again.'); SB.live.kick(); } } : SB.setup.guide, ask ? 'Allow it' : 'What to do'); SB.windows.onHear = heard; SB.live.start(); aiButton(); SB.update.start();
     SB.history.onChange = () => { if (SB.store.ready) chrome(); };
     $('#z-in').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1.35); $('#z-out').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1 / 1.35); $('#z-fit').onclick = () => map.fit(true);
     $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); noteView(); };
@@ -690,6 +745,7 @@
     document.addEventListener('click', () => { const m = $('#addmenu'); if (m) m.hidden = true; });
     $('#e-note').onclick = () => addNote(); $('#e-question').onclick = () => addQuestion(); $('#e-source').onclick = () => addSource();
     $('#e-example').onclick = () => { SB.loadExample(); S.routed = false; route(); };
+    $('#e-bring').onclick = () => bringMany(); $('#w-primer').onclick = SB.setup.primer;
     $('#w-folder').onclick = openFolder; $('#w-browser').onclick = openBrowser;
     document.addEventListener('keydown', (e) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || $('#dlg').open;

@@ -2,6 +2,6 @@
    file: the page reads the newest copy of it on GitHub, as text, to see whether there is an update. */
 window.SB = window.SB || {};
 window.SB.version = {
-  number: 3,
-  news: 'Sync with Zotero: your library appears here and stays up to date. The home screen shows how your folder should look, and Settings → Folder set-up checks it.',
+  number: 4,
+  news: 'Projects, each in its own window, sharing all your notes and sources; and a step-by-step guide to how it all works.',
 };

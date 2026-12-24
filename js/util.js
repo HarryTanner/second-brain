@@ -5,7 +5,7 @@ window.SB = window.SB || {};
   SB.SILVER = '#cfd6e0';
   SB.AI_COLOR = '#5ef2ff';
 
-  const PREFIX = { source: 's', note: 'n', question: 'q', connection: 'x', hub: 'h' };
+  const PREFIX = { source: 's', note: 'n', question: 'q', connection: 'x', hub: 'h', project: 'p' };
   SB.uid = (type) => (PREFIX[type] || 'e') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   SB.hash = (s) => { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
   SB.clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };

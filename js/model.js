@@ -13,6 +13,12 @@
   SB.create = (type, props) => {
     const ent = { id: SB.uid(type), type, author: 'human', created: new Date().toISOString(), ...props };
     db.ents.set(ent.id, ent);
+    const p = SB.space && type !== 'project' && ent.x != null && SB.get(SB.space);
+    if (p) {   // made in a project: that is its place there; on the whole map it stands near what it belongs to
+      const { x, y } = ent; delete ent.x; delete ent.y;
+      p.members = [...(p.members || []), ent.id]; SB.move(ent, x, y);
+      SB.inSpace(null, () => { const c = SB.centre([...SB.neighbours(ent.id)].map(SB.get)) || SB.centre(SB.members(p)) || [0, 0]; [ent.x, ent.y] = SB.freeSpot(c[0], c[1] + 80); SB.separate(); });
+    }
     SB.commitSoon();
     return ent;
   };
@@ -21,7 +27,7 @@
   SB.sourceEnt = (key) => SB.all('source').find((s) => s.key === key);
   SB.connsOf = (id) => SB.all('connection').filter((c) => (c.members || []).includes(id));
   SB.hubsOf = (id) => SB.all('hub').filter((c) => (c.members || []).includes(id));
-  SB.citesOf = (e) => (e && e.type !== 'source' ? SB.cites((e.title || '') + ' ' + (e.body || '')) : []);
+  SB.citesOf = (e) => (e && e.type !== 'source' && e.type !== 'project' ? SB.cites((e.title || '') + ' ' + (e.body || '')) : []);
   SB.citing = (key) => [...db.ents.values()].filter((e) => SB.citesOf(e).some((c) => c.key === key));
   SB.members = (g) => (g.members || []).map(SB.get).filter(Boolean);
 
@@ -51,21 +57,26 @@
     return out;
   };
 
-  /* ---- places on the map ---- */
+  /* ---- places on the map ----
+     SB.space is the project being shown, or null for the whole map. Each has places of its own. */
+  SB.space = null;
+  SB.inSpace = (id, fn) => { const was = SB.space; SB.space = id; try { return fn(); } finally { SB.space = was; } };
+  SB.at = (e) => { if (!SB.space) return e.x != null && e.type !== 'project' ? e : null; const a = ((SB.get(SB.space) || {}).places || {})[e.id]; return a ? { x: a[0], y: a[1] } : null; };
+  SB.move = (e, x, y) => { x = Math.round(x); y = Math.round(y); if (!SB.space) { e.x = x; e.y = y; return; } const p = SB.get(SB.space); p.places = { ...p.places, [e.id]: [x, y] }; };
   const snap = (v) => Math.round(v / 20) * 20;
   SB.freeSpot = (x, y, wide = 300) => {
-    const taken = (px, py) => [...db.ents.values()].some((e) => e.x != null && Math.abs(e.y - py) < (e.type === 'hub' ? 110 : 60) && Math.abs(e.x - px) < (e.type === 'connection' && !e.title ? 60 : wide));
+    const taken = (px, py) => [...db.ents.values()].some((o) => { const e = SB.at(o); return e && Math.abs(e.y - py) < (o.type === 'hub' ? 110 : 60) && Math.abs(e.x - px) < (o.type === 'connection' && !o.title ? 60 : wide); });
     for (let i = 0; i < 400; i++) {
       const a = i * 2.4, r = 55 * Math.sqrt(i), px = snap(x + Math.cos(a) * r * 1.5), py = snap(y + Math.sin(a) * r);
       if (!taken(px, py)) return [px, py];
     }
     return [snap(x), snap(y)];
   };
-  SB.centre = (ents) => { const p = ents.filter((e) => e && e.x != null); return p.length ? [p.reduce((a, e) => a + e.x, 0) / p.length, p.reduce((a, e) => a + e.y, 0) / p.length] : null; };
+  SB.centre = (ents) => { const p = ents.map((e) => e && SB.at(e)).filter(Boolean); return p.length ? [p.reduce((a, e) => a + e.x, 0) / p.length, p.reduce((a, e) => a + e.y, 0) / p.length] : null; };
   /* Give a place to anything that has none (converted or hand-written files). */
   SB.ensurePlaced = (ox = 0, oy = 0) => {
     for (let pass = 0; pass < 4; pass++) for (const e of db.ents.values()) {
-      if (e.x != null) continue;
+      if (e.x != null || e.type === 'project') continue;
       const c = SB.centre([...SB.neighbours(e.id)].map(SB.get).filter((n) => n !== e));
       if (!c && pass < 3) continue;
       [e.x, e.y] = SB.freeSpot(c ? c[0] : ox, c ? c[1] + (e.type === 'connection' ? 0 : 80) : oy, e.type === 'connection' ? 140 : 300);
@@ -75,6 +86,7 @@
 
   /* Delete with clean-up of everything that pointed at the entity. */
   SB.destroy = (ent) => {
+    for (const p of SB.all('project')) if ((p.members || []).includes(ent.id)) SB.inSpace(p.id, () => SB.projects.leave(ent.id));
     for (const g of [...SB.connsOf(ent.id), ...SB.hubsOf(ent.id)]) { g.members = g.members.filter((i) => i !== ent.id); SB.touch(g); }
     db.ents.delete(ent.id);
     SB.commitSoon();

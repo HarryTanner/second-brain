@@ -5,16 +5,16 @@
   const KIND = { quote: '#ffe2b0', fact: '#b9d4ff' };
   SB.scene = () => {
     const S = SB.state, focus = SB.get(S.focus);
-    let vis = null;
+    let vis = null; const here = SB.space ? new Set((SB.get(SB.space) || {}).members) : null;
     if (focus) { vis = SB.neighbours(focus.id); S.extra.forEach((id) => vis.add(id)); if (S.sel) vis.add(S.sel); if (S.pick) vis.add(S.pick); }
-    const ok = (e) => e.x != null && (S.showAI || !SB.isAI(e)) && (!vis || vis.has(e.id));
+    const ok = (e) => SB.at(e) && (!here || here.has(e.id)) && (S.showAI || !SB.isAI(e)) && (!vis || vis.has(e.id));
     const nodes = [], edges = [], glows = [], seen = new Set();
-    const node = (e, o) => { seen.add(e.id); nodes.push({ id: e.id, x: e.x, y: e.y, ai: SB.isAI(e), ent: e, r: SB.radiusOf(e), block: SB.blockOf(e), at: SB.textAt(e), box: SB.boxOf(e), tip: e.type === 'hub' ? '' : SB.blockOf(e).lines.map((l) => l.t).join(' '), ...o }); };
+    const node = (e, o) => { seen.add(e.id); const at = SB.at(e); nodes.push({ id: e.id, x: at.x, y: at.y, ai: SB.isAI(e), ent: e, r: SB.radiusOf(e), block: SB.blockOf(e), at: SB.textAt(e), box: SB.boxOf(e), tip: e.type === 'hub' ? '' : SB.blockOf(e).lines.map((l) => l.t).join(' '), ...o }); };
 
     for (const h of SB.all('hub')) {
-      if (h.x == null || (focus && focus !== h) || (!S.showAI && SB.isAI(h))) continue;
+      const at = SB.at(h); if (!at || (here && !here.has(h.id)) || (focus && focus !== h) || (!S.showAI && SB.isAI(h))) continue;
       const color = SB.color(h);
-      glows.push({ x: h.x, y: h.y, r: 620, color }, { x: h.x + 190, y: h.y - 130, r: 330, color: SB.PALETTE[((h.hue || 0) + 3) % SB.PALETTE.length] });
+      glows.push({ x: at.x, y: at.y, r: 620, color }, { x: at.x + 190, y: at.y - 130, r: 330, color: SB.PALETTE[((h.hue || 0) + 3) % SB.PALETTE.length] });
       node(h, { shape: 'city', label: (h.title || 'Untitled').toUpperCase(), color });
     }
     for (const q of SB.all('question')) if (ok(q)) node(q, { shape: 'ring', color: SB.color(q) });

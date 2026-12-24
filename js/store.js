@@ -1,7 +1,7 @@
 /* Second Brain — storage. One Markdown file per entity inside a folder the user picks
    (File System Access API), or inside the browser's private storage (same API, OPFS), plus backup.json. */
 (function (SB) {
-  const APP = 'second-brain', DIRS = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
+  const APP = 'second-brain', DIRS = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs', project: 'projects' };
   const LEGACY = ['cities', 'nodes', 'research', 'lists'];   // folders written by the first version
   const st = (SB.store = { root: null, kind: null, name: '', dirty: new Map(), bib: new Map(), chain: Promise.resolve(), timer: null, onStatus: () => {},
     disk: new Map(), diskBib: new Map(), seen: new Map(), unsure: new Map(), onOutside: () => {}, onTrouble: () => {}, trouble: '', looked: 0 });   // what the files said when last read or written, and their time stamps
@@ -97,8 +97,9 @@
   /* ---- backup.json: the whole brain in one file, kept beside the folders and rewritten after every change ---- */
   st.BACKUP = 'backup.json';
   st.view = null;      // where you are on the map; kept in the backup so an update resumes there
+  st.brain = null;     // a name for this brain, by which several windows on it know one another
   st.ready = false;    // no backup is written while a brain is still loading, or a half-read one could replace a good one
-  st.snapshot = () => JSON.stringify({ app: APP, format: 2, saved: new Date().toISOString(),
+  st.snapshot = () => JSON.stringify({ app: APP, format: 2, brain: st.brain, saved: new Date().toISOString(),
     entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }),
     view: st.view || undefined, bibliography: [...SB.bib.texts].map(([name, text]) => ({ name, text })), zotero: SB.bib.linked.size ? [...SB.bib.linked] : undefined, history: SB.history.saved() }, null, 1);
   /* Why a parsed backup is not one of ours, or null. */

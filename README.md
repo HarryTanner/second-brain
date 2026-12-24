@@ -78,11 +78,24 @@ Second Brain/
 ├── .claude/  .codex/   ← hidden on a Mac until you press Cmd+Shift+.
 ├── css/  js/  docs/  tests/
 ├── bibliography/       ← your sources' details, and Zotero's file
-└── sources/  notes/  questions/  connections/  hubs/   ← your own notes
+└── sources/  notes/  questions/  connections/  hubs/  projects/   ← your own notes
 ```
 
 `Second Brain/second-brain/index.html` would be one level too deep. The home screen shows this, the page tells you when the app is somewhere else than
 the folder you open, and *Settings → Folder set-up* checks everything: folder, AI instructions, live notes, updates and Zotero.
+
+## Projects
+
+**Projects → New Project…** opens a window of its own for an essay, a chapter or a talk. It starts empty and shows only what you put in it.
+
+- **Bring in…** lists every quote, fact, observation, question, connection and source you have, from the whole map, other projects and the bibliography.
+  What you choose comes with what it is connected to, if you like.
+- **Connect → From another project…** joins something here with something elsewhere, and brings that in with its own connections. Any thing's
+  side panel also has *Bring in what it is connected to*.
+- Nothing is copied. Change a note in one window and it changes in all of them, at once; undo works from any window. Each project has its own arrangement.
+- *Take out of this project* and deleting a project keep the things themselves. *Everything* is always the whole map.
+
+*How it all works* on the home screen, and in Settings, explains the whole app step by step.
 
 ## Undo
 
@@ -168,6 +181,7 @@ my-brain/
   questions/
   connections/   what joins two or more things, and the idea
   hubs/          a labelled group
+  projects/      what is in each project, and where
   bibliography/  Zotero exports (.json / .bib) and second-brain.json
   backup.json    everything above in one file, and the steps you can undo
 ```
@@ -227,5 +241,5 @@ python3 -m http.server 8765
 node tests/smoke.js
 ```
 
-`folder.js` runs the app on a real folder: undo, an AI at work, updating with one click, Zotero and the folder set-up. `update.js` runs the two update scripts on throwaway copies;
+`folder.js` runs the app on a real folder: undo, an AI at work, updating with one click, Zotero, the folder set-up and projects. `update.js` runs the two update scripts on throwaway copies;
 give it the path to PowerShell to include `update.ps1`. Run `secrets.js` before every push: it looks for keys and private files, also in the history.

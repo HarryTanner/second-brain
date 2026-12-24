@@ -2,7 +2,7 @@
 const { execFileSync } = require('child_process'), path = require('path');
 const git = (...a) => execFileSync('git', a, { cwd: path.join(__dirname, '..'), encoding: 'utf8', maxBuffer: 1 << 28 });
 const KEYS = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AIza[A-Za-z0-9_-]{30,}|AKIA[A-Z0-9]{16}|xox[abp]-[A-Za-z0-9-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
-const FILES = /(^|\/)(\.env[^/]*|auth\.json|[^/]*credentials[^/]*|[^/]*\.(key|pem)|backup[^/]*\.json)$|^((sources|notes|questions|connections|hubs|bibliography|cities|nodes|research|lists)\/|looking-at\.json$|MY-INSTRUCTIONS\.md$|\.claude\/(?!settings\.json$)|\.codex\/(?!config\.toml$))/;
+const FILES = /(^|\/)(\.env[^/]*|auth\.json|[^/]*credentials[^/]*|[^/]*\.(key|pem)|backup[^/]*\.json)$|^((sources|notes|questions|connections|hubs|projects|bibliography|cities|nodes|research|lists)\/|looking-at\.json$|MY-INSTRUCTIONS\.md$|\.claude\/(?!settings\.json$)|\.codex\/(?!config\.toml$))/;
 if (!KEYS.test('sk-' + 'ant-' + 'a1'.repeat(20)) || KEYS.test('a task-list of ordinary words')) throw new Error('the check itself is broken');
 const bad = [];
 // What would be committed now: tracked files and new ones that are not ignored.

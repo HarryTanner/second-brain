@@ -29,7 +29,7 @@
     for (const id in ents) {
       const [a, b] = ents[id].map((t) => t && JSON.parse(t));
       const keys = a && b ? [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) : [];
-      kinds[!a ? 'add' : !b ? 'delete' : keys.every((k) => k === 'x' || k === 'y') ? 'move' : 'edit'].push(b || a);
+      kinds[!a ? 'add' : !b ? 'delete' : keys.every((k) => k === 'x' || k === 'y' || k === 'places') ? 'move' : 'edit'].push(b || a);
       if (keys.length === 1 && (keys[0] === 'body' || keys[0] === 'title')) key = 'edit:' + id + ':' + keys[0];
     }
     if (Object.keys(ents).length > 1) key = null;
@@ -47,15 +47,37 @@
     for (const n of new Set([...bibShadow.keys(), ...SB.bib.texts.keys()])) { if (SB.bib.linked.has(n)) continue; const a = bibShadow.has(n) ? bibShadow.get(n) : null, b = nowBib(n); if (a !== b) bib[n] = [a, b]; }
     if (!Object.keys(ents).length && !Object.keys(bib).length) return false;
     if (!label) { const d = describe(ents, bib); label = d[0]; key = key || d[1]; }
-    const last = H.undo[H.undo.length - 1], t = Date.now();
+    const t = Date.now(); record(label, key, ents, bib, t);
+    SB.windows.send('step', { label, key, ents, bib, t });
+    keep(ents, bib, outside); H.onChange();
+    return true;
+  };
+  function record(label, key, ents, bib, t) {
+    const last = H.undo[H.undo.length - 1];
     if (key && last && last.key === key && t - lastAt < 8000 && !H.redo.length) {
       packed.delete(last);
       for (const id in ents) last.ents[id] = [last.ents[id] ? last.ents[id][0] : ents[id][0], ents[id][1]];
       for (const n in bib) last.bib[n] = [last.bib[n] ? last.bib[n][0] : bib[n][0], bib[n][1]];
     } else { H.undo.push({ label, key, ents, bib }); if (H.undo.length > STEPS) H.undo.shift(); }
     H.redo = []; lastAt = t;
-    keep(ents, bib, outside); H.onChange();
-    return true;
+  }
+  /* A step made, undone or done again in another window. If both changed a thing at the same moment, both come to the same result. */
+  H.hear = (m, me) => {
+    SB.commit();
+    for (const id in m.ents) {
+      const [a, b] = m.ents[id], cur = now(id); let v = b;
+      if (cur !== b && cur !== a && cur && b) { const mine = JSON.parse(cur), theirs = JSON.parse(b); v = canon(m.from < me ? SB.live.merge(JSON.parse(a || '{}'), theirs, mine) : SB.live.merge(JSON.parse(a || '{}'), mine, theirs)); }
+      const e = SB.db.ents.get(id);
+      if (v == null) { SB.db.ents.delete(id); SB.store.dirty.delete(id); shadow.delete(id); continue; }
+      const val = { body: '', ...JSON.parse(v) };
+      if (e) { for (const k in e) if (k[0] !== '_') delete e[k]; Object.assign(e, val); } else SB.db.ents.set(id, val);
+      shadow.set(id, v);
+    }
+    for (const n in m.bib) { const b = m.bib[n][1]; if (b == null) { SB.bib.texts.delete(n); bibShadow.delete(n); } else { SB.bib.texts.set(n, b); bibShadow.set(n, b); } }
+    if (Object.keys(m.bib).length) SB.bib.load();
+    const from = m.dir < 0 ? H.undo : H.redo, top = m.dir && from[from.length - 1];
+    if (top && top.label === m.label) { from.pop(); (m.dir < 0 ? H.redo : H.undo).push(top); lastAt = 0; } else record(m.label, m.key, m.ents, m.bib, m.t || Date.now());
+    H.onChange();
   };
   /* A file that Zotero keeps up to date is not ours to undo: steps forget it. adopt: it is an ordinary file again. */
   H.release = (name) => { const f = (steps) => steps.filter((s) => { if (name in s.bib) { delete s.bib[name]; packed.delete(s); } return Object.keys(s.ents).length || Object.keys(s.bib).length; }); H.undo = f(H.undo); H.redo = f(H.redo); H.onChange(); };
@@ -79,7 +101,7 @@
     for (const id in s.ents) { ents[id] = [s.ents[id][was], s.ents[id][will]]; if (s.ents[id][will] == null) SB.db.ents.delete(id); else SB.db.ents.set(id, JSON.parse(s.ents[id][will])); }
     for (const n in s.bib) { bib[n] = [s.bib[n][was], s.bib[n][will]]; if (s.bib[n][will] == null) SB.bib.texts.delete(n); else SB.bib.texts.set(n, s.bib[n][will]); }
     if (Object.keys(bib).length) SB.bib.load();
-    lastAt = 0; keep(ents, bib); H.onChange();
+    lastAt = 0; keep(ents, bib); H.onChange(); SB.windows.send('go', { dir, label: s.label, ents, bib });
     return s;
   }
   SB.undo = () => go(H.undo, H.redo, -1);

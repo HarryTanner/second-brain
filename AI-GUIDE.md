@@ -6,7 +6,7 @@ A person's map of sources, notes, questions and connections. Every point on it i
 
 ## Rules
 
-1. Edit only `sources/`, `notes/`, `questions/`, `connections/`, `hubs/`, `bibliography/`. **Never** `backup*.json`, `index.html`, `js/`, `css/`.
+1. Edit only `sources/`, `notes/`, `questions/`, `connections/`, `hubs/`, `projects/`, `bibliography/`. **Never** `backup*.json`, `index.html`, `js/`, `css/`.
 2. Put `author: "ai:claude"` (your own name) in every file you make. Change what a `human` wrote only when asked, and never change `author`.
 3. Read a file just before changing it, and keep every line you are not changing.
 4. Plain `.md` files; no Google Docs, no copies like `x (1).md`. Every value on **one line**, lists as JSON.
@@ -36,6 +36,7 @@ The id is the file name: letters, digits, hyphens, unique. One point per note.
 | `question`, `questions/` q-… | `title`: the question | thinking so far |
 | `connection`, `connections/` x-… | `members`: `["n-one", "q-two"]`, two or more ids, other connections allowed; `title`: the idea, optional | description |
 | `hub`, `hubs/` h-… | `title`; `members`, any ids but hubs | what it is about |
+| `project`, `projects/` p-… | `title`; `members`, any ids; leave `places` alone | what it is about |
 | `source`, `sources/` s-… | `key`: its key in `bibliography/` | remarks |
 
 Put titles in double quotes. Leave out `x`, `y`, `created`, `modified` in new files: the page fills them in. To tie a note to something, write a connection joining the two.
@@ -58,7 +59,7 @@ If it is missing, add a new file `bibliography/<key>.json`, never editing an exi
 They speak loosely. Take the best match and quote a few words of it; ask only if two fit equally.
 
 - **By meaning:** search for their words *and* synonyms, then judge by sense.
-- **"This one", "here":** read `looking-at.json` afresh: `selected` is what they clicked, `middle` the centre of their view. "That" is what was just spoken of or made.
+- **"This one", "here":** read `looking-at.json` afresh: `selected` is what they clicked, `at` where it stands, `middle` the centre of their view, `project` the project they are looking at, if any: what you make then goes into it by itself. "That" is what was just spoken of or made.
 - **By place:** `x` grows **east**, `y` grows **south**. South-east means larger `x` and larger `y`. If place and meaning disagree, trust meaning.
 - **Corrected?** Change the file you just made; do not add another.
 
