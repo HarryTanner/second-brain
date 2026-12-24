@@ -2,7 +2,8 @@
    (File System Access API), or inside the browser's private storage (same API, OPFS).
    A cloud backend only has to provide the same five calls: loadAll, queueSave, remove, readBib, writeBib. */
 (function (SB) {
-  const DIRS = { city: 'cities', question: 'nodes', idea: 'nodes', research: 'research', note: 'notes', list: 'lists', connection: 'connections' };
+  const DIRS = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
+  const LEGACY = ['cities', 'nodes', 'research', 'lists'];   // folders written by the first version
   const st = (SB.store = { root: null, kind: null, name: '', dirty: new Map(), chain: Promise.resolve(), timer: null, onStatus: () => {} });
   const sub = (name) => st.root.getDirectoryHandle(name, { create: true });
 
@@ -21,18 +22,23 @@
 
   st.loadAll = async () => {
     const out = [];
-    for (const dir of new Set(Object.values(DIRS))) {
-      const d = await sub(dir);
+    const read = async (dir, create) => {
+      let d; try { d = await st.root.getDirectoryHandle(dir, { create }); } catch (e) { return; }
       for await (const [name, fh] of d.entries()) {
         if (fh.kind !== 'file' || !name.endsWith('.md')) continue;
         try {
           const ent = SB.deserialize(await (await fh.getFile()).text(), name.slice(0, -3));
-          if (DIRS[ent.type]) out.push(ent);
+          ent._dir = dir;
+          if (ent.type) out.push(ent);
         } catch (e) { console.warn('Skipped unreadable file', dir + '/' + name, e); }
       }
-    }
+    };
+    for (const dir of new Set(Object.values(DIRS))) await read(dir, true);
+    for (const dir of LEGACY) await read(dir, false);
     return out;
   };
+  /* Remove a file written by an earlier version, once its content has been converted. */
+  st.removeLegacy = (dir, id) => { st.chain = st.chain.then(async () => (await st.root.getDirectoryHandle(dir)).removeEntry(id + '.md')).catch(() => {}); };
 
   st.queueSave = (ent) => {
     st.dirty.set(ent.id, ent);

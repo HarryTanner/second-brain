@@ -112,7 +112,12 @@
         if (!down) return;
         const d = down; down = null; c.style.cursor = 'grab';
         const n = d.id && this.byId.get(d.id);
-        if (!d.moved) this.on.click && this.on.click(n || null, e);
+        if (!d.moved) {
+          const now = performance.now(), dbl = n && this._last && this._last.id === n.id && now - this._last.t < 350;
+          this._last = n ? { id: n.id, t: now } : null;
+          this.on.click && this.on.click(n || null, e);
+          if (dbl && this.on.dbl) this.on.dbl(n);
+        }
         else if (n && !n.fixed) this.on.move && this.on.move(n, 0, 0, true);
       });
       c.addEventListener('wheel', (e) => {

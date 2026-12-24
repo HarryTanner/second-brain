@@ -126,16 +126,19 @@
   };
 
   bib.LOCAL = 'second-brain.json';
-  bib.addManual = async (csl) => {
+  /* Add sources made or pasted here; returns the citation key of the first. */
+  bib.addManual = async (items) => {
     const files = await SB.store.readBib();
     const cur = files.find((f) => f.name === bib.LOCAL);
-    const list = cur ? JSON.parse(cur.text) : [];
-    csl['citation-key'] = bib.keyFor(csl, SB.db.sources);
-    csl.id = csl['citation-key'];
-    list.push(csl);
+    const list = cur ? JSON.parse(cur.text) : [], taken = new Map(SB.db.sources), keys = [];
+    for (const csl of items) {
+      const key = bib.keyFor(csl, taken);
+      csl['citation-key'] = key; csl.id = key; taken.set(key, csl); keys.push(key);
+      list.push(csl);
+    }
     await SB.store.writeBib(bib.LOCAL, JSON.stringify(list, null, 2));
     await bib.load();
-    return csl['citation-key'];
+    return keys[0];
   };
   bib.names = names;
 })(window.SB);

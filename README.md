@@ -1,11 +1,25 @@
 # Second Brain
 
-A map of thought. Questions and Ideas are stations in Cities; open one and you see the
-Research you read for it, the single-observation Notes you took, and the **Babylonian Lists**
-that thread those notes together. Silver on black, drawn like a tube map, coloured like galaxies.
+A map of thought, silver on black, drawn like a tube map and coloured like galaxies.
+It is deliberately flat. There are three kinds of thing:
 
-Everything is connected through individual observations rather than through the works they came
-from: a note lives once and can sit in any number of Lists, Questions and Cities.
+**Items**
+
+1. **Source** — a work you have read or seen, in Zotero's own format. Import your Zotero library, add sources here, or both.
+2. **Note** — one piece of information: an observation, a quote, a fact. A note can cite a source, with a page, right in its text.
+3. **Question** — connected to a note, a source, anything else, or left free-standing.
+
+**Connections**
+
+1. A Connection joins **two or more** things. You can then describe that connection as an idea.
+2. A Connection can join other Connections.
+
+**Hubs**
+
+A Hub is a labelled, described group of Items and Connections. Nothing belongs to a Hub
+exclusively: the same thing can be in several Hubs, several Connections, or none.
+
+Anything can be added at any time, from anywhere.
 
 ## Run it
 
@@ -13,60 +27,48 @@ No install, no build, no server.
 
 1. Download this repository and open `index.html` in **Chrome or Edge** on a computer.
 2. Choose **Open or create a brain folder** and pick an empty folder. That folder is your brain.
-3. Choose **Load a small example** to see how it fits together, or **Found a City**.
+3. Choose **Load a small example**, or start with a note, a question or a source.
 
 It works offline. Safari and Firefox cannot write to a folder; there you can only use the
 browser's private storage (and copy it out to a folder later from Chrome/Edge).
 
-## The pieces
+## Using it
 
-There is no hierarchy. Anything can be added at any time, from anywhere, and nothing has to
-belong to anything else: **+ Add** (or the keys `N` `Q` `I` `R` `L`) is the same on every screen,
-and every panel has **Follow on from this** buttons that create the next thing already linked.
-
-| Thing | What it is |
-|---|---|
-| **Note** | One observation, quote or fact. It can stand entirely alone on the main map, cite a source, sit in any number of Lists, and be connected to anything. |
-| **Question / Idea** | A station on the map. Click it to open it, like a link. Raise a new Question from any note, list, source or other Question: it is linked to where it came from and shows as a new line leaving that point. |
-| **Research** | One source from your bibliography that you are reading. It can be read for several Questions, or for none yet. |
-| **Babylonian List** | An ordered list of notes (no limit) with a description of what connects them. Lists can contain lists. |
-| **City** | An optional territory of thought. Things can be moved into or out of a City at any time; deleting a City keeps everything that was in it. |
-| **Connection** | A line between any two things, with a sentence saying why. Works across Cities. |
-
-On the map: scroll to zoom, drag to pan, drag a point to move it, `+ − 0` to zoom and fit,
-`/` to search, `C` to connect two points, `Esc` to cancel. Questions that share notes are
-joined by a faint dotted thread even if you never linked them. Notes and sources made inside a
-Question stay inside it unless you choose **Put on the main map**.
+- **+ Add** (or the keys `N` `Q` `S` `C` `H`) adds a Note, Question, Source, Connection or Hub. It is the same everywhere.
+- **Follow on from this**, on every panel, adds a Note, Question or Source already connected to what you are looking at.
+- **Connect** (`C`): click two or more things on the map — items or connection diamonds — then **Connect them** and, if you like, name the idea.
+- **Cite a source…** under any text box inserts `[@key, p. 42]` at the cursor. You can also just type it. The references a text cites are listed beneath it, and a fine dotted thread runs from it to the source on the map.
+- **Focus** (or double-click) shows one thing and only what it touches. **Everything** brings the whole map back.
+- Scroll to zoom, drag to pan, drag a point to move it, drag a Hub's name to move the Hub and its members. `+ − 0` zoom and fit, `/` searches, `Esc` cancels.
 
 ## Zotero
 
-Zotero stays the one true bibliography; Second Brain reads its export.
+Sources use Zotero's own data: CSL JSON, the format Zotero exports and imports.
 
-1. In Zotero: **File → Export Library…** (or right-click a collection → Export). Format **CSL JSON**, **BibTeX**, or **Better BibTeX**.
+1. In Zotero: **File → Export Library…** (or right-click a collection → Export). Format **CSL JSON**, **BibTeX** or **Better BibTeX**.
 2. In Second Brain: **Bibliography → Import Zotero export…**, or drop the file anywhere on the window. It is copied into `bibliography/` in your brain folder.
 3. To refresh, export again and import: a file with the same name replaces the old one, and a source already present from another file is not added twice.
 
-The Bibliography window searches by author, title, year or citation key, shows how many notes cite each source, and lets you start reading any source straight from the list.
+**Add a source…** lets you paste a reference from Zotero (BibTeX or CSL JSON) or fill in
+Zotero's fields by hand. These are kept in `bibliography/second-brain.json`, itself a CSL JSON
+file that Zotero can import, so the two bibliographies combine in either direction.
 
-Tip: with the [Better BibTeX](https://retorque.re/zotero-better-bibtex/) plug-in, export with
-*Keep updated* straight into `your-brain/bibliography/`. Zotero then rewrites the file whenever
-your library changes, and citation keys stay stable.
-
-Notes cite sources with Zotero/pandoc citation syntax, `[@citekey, p. 42]`, so they can be pasted
-into any Markdown document that Zotero or pandoc will later turn into a formatted bibliography.
-CSL JSON exported by plain Zotero also gives each source an **Open in Zotero** link.
+Citations are written exactly as Zotero and pandoc expect, `[@citekey, p. 42]` (several at once:
+`[@a, p. 2; @b]`), so any note or connection can be pasted into a Markdown document and turned
+into a formatted bibliography. With the [Better BibTeX](https://retorque.re/zotero-better-bibtex/)
+plug-in your citation keys match Zotero's and stay stable; export with *Keep updated* straight
+into `your-brain/bibliography/` and the bibliography follows your library.
 
 ## Your data is plain Markdown
 
 ```
 my-brain/
-  cities/        one file per City
-  nodes/         Questions and Ideas
-  research/      a source being read, and which Questions it is read for
-  notes/         one observation per file
-  lists/         Babylonian Lists
-  connections/   one line between two things
-  bibliography/  your Zotero exports (.json / .bib)
+  sources/       a source's place on the map (the reference itself lives in bibliography/)
+  notes/         one note per file
+  questions/
+  connections/   what joins two or more things, and the idea
+  hubs/          a labelled group
+  bibliography/  Zotero exports (.json / .bib) and second-brain.json
 ```
 
 A note looks like this:
@@ -77,26 +79,24 @@ id: n-my1amthsu2dt
 type: note
 author: human
 created: "2026-12-24T08:22:16.528Z"
-kind: observation
-source: goody1977domestication
-locator: p. 81
-research: r-my1amrrhse92
+kind: quote
+x: 120
+y: -40
 ---
 
-Writing makes the list visible as a thing.
-
-[@goody1977domestication, p. 81]
+The list relies on discontinuity rather than continuity. [@goody1977domestication, p. 81]
 ```
 
 The full format is in [docs/FORMAT.md](docs/FORMAT.md). Back the folder up, sync it, or put it
-in git like any other folder of text.
+in git like any other folder of text. A brain made with the first version (Cities, Ideas,
+Research, Lists) is converted the first time it is opened.
 
 ## Built to grow
 
 - **AI alongside you (not built yet).** Every file has an `author` field. Anything whose author
   starts with `ai` is drawn with a dashed cyan ring and an **AI** badge, and can be hidden with one
   click. A future assistant only has to write Markdown files in the format above.
-- **Cloud.** All reading and writing goes through five functions in `js/store.js`. A cloud
+- **Cloud.** All reading and writing goes through a handful of functions in `js/store.js`. A cloud
   back end replaces that one file; the folder of Markdown can be uploaded as it is.
 
 ## Development

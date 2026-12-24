@@ -11,33 +11,30 @@
   SB.loadExample = async () => {
     await SB.store.writeBib('example.json', JSON.stringify(BIB, null, 2));
     await SB.bib.load();
-    const mk = SB.create;
-    const c1 = mk('city', { title: 'Writing', x: 0, y: 0, hue: 0, body: 'Example city. Delete it whenever you like.' });
-    const c2 = mk('city', { title: 'Memory', x: 1700, y: 300, hue: 1 });
-    const q = mk('question', { title: 'Why did writing begin with lists?', city: c1.id, x: -200, y: 160 });
-    const idea = mk('idea', { title: 'A list is an argument without connectives', city: c1.id, x: 180, y: 240 });
-    const q2 = mk('question', { title: 'Is a library a memory or a way of forgetting?', city: c2.id, x: 1600, y: 480 });
-    const r1 = mk('research', { source: 'schmandtbesserat1992before', questions: [q.id] });
-    const r2 = mk('research', { source: 'goody1977domestication', questions: [q.id] });
-    const r3 = mk('research', { source: 'eco2009infinity', questions: [q.id, idea.id] });
-    const note = (r, kind, locator, body, extra) => mk('note', { kind, source: r.source, locator, research: r.id, body, ...extra });
-    const n1 = note(r1, 'fact', '', 'Small clay tokens were used to count goods in the ancient Near East long before writing existed.');
-    const n2 = note(r1, 'observation', '', 'Marks pressed into clay came to stand in for the tokens themselves: accounting first, language later.');
-    const n3 = note(r2, 'observation', 'ch. 5', 'Goody treats the list as a form that belongs to writing rather than speech: it lifts words out of the sentence so they can be sorted and inspected.');
-    const n4 = note(r2, 'observation', 'ch. 5', 'A list has a clear beginning and end, and can be read in more than one direction.');
-    const n5 = note(r3, 'observation', '', 'Eco separates practical lists (an inventory of real things, finite) from poetic lists that gesture at something too large to enumerate.');
-    const n6 = mk('note', { kind: 'observation', body: 'My own lists of quotations already behave like arguments: the order and the neighbours change what each line means.' });
-    const n7 = mk('note', { kind: 'observation', author: 'ai', agent: 'example', body: 'An AI-written note looks like this: the dashed cyan ring marks anything not written by you.' });
-    SB.connect(q.id, n6.id); SB.connect(idea.id, n6.id); SB.connect(q.id, n7.id);
-    const l1 = mk('list', { title: 'Lists come before prose', items: [n1.id, n2.id, n3.id], city: c1.id, x: -380, y: 300, hue: 3,
+    const mk = SB.create, G = 'goody1977domestication', SCH = 'schmandtbesserat1992before', ECO = 'eco2009infinity';
+    const s1 = mk('source', { key: SCH, x: -560, y: 380 }), s2 = mk('source', { key: G, x: -40, y: 400 }), s3 = mk('source', { key: ECO, x: 420, y: 380 });
+    const q = mk('question', { title: 'Why did writing begin with lists?', x: -60, y: -300 });
+    const n1 = mk('note', { kind: 'fact', x: -640, y: 180, body: 'Small clay tokens were used to count goods in the ancient Near East long before writing existed. [@' + SCH + ']' });
+    const n2 = mk('note', { kind: 'observation', x: -420, y: 240, body: 'Marks pressed into clay came to stand in for the tokens themselves: accounting first, language later. [@' + SCH + ']' });
+    const n3 = mk('note', { kind: 'observation', x: -140, y: 180, body: 'Goody treats the list as a form that belongs to writing rather than speech: it lifts words out of the sentence so they can be sorted and inspected. [@' + G + ', ch. 5]' });
+    const n4 = mk('note', { kind: 'observation', x: 100, y: 240, body: 'A list has a clear beginning and end, and can be read in more than one direction. [@' + G + ', ch. 5]' });
+    const n5 = mk('note', { kind: 'observation', x: 380, y: 180, body: 'Eco separates practical lists (an inventory of real things, finite) from poetic lists that gesture at something too large to enumerate. [@' + ECO + ']' });
+    const n6 = mk('note', { kind: 'observation', x: 640, y: 60, body: 'My own lists of quotations already behave like arguments: the order and the neighbours change what each line means.' });
+    const n7 = mk('note', { kind: 'observation', author: 'ai', agent: 'example', x: 760, y: -300, body: 'An AI-written note looks like this: the dashed cyan ring marks anything not written by you.' });
+    const x1 = mk('connection', { title: 'Lists come before prose', members: [n1.id, n2.id, n3.id], x: -400, y: -20, hue: 3,
       body: 'Counting produces the list; the list is already there when sentences arrive.' });
-    const l2 = mk('list', { title: 'What a list does to its items', items: [n3.id, n4.id, n5.id, n6.id], city: c1.id, x: 20, y: 380, hue: 2,
-      body: 'Each of these says the list changes the thing listed by taking it out of its sentence.' });
-    const l3 = mk('list', { title: 'Towards a theory of the Babylonian List', items: [l1.id, l2.id], city: c1.id, x: -180, y: 480, hue: 4,
-      body: 'A list of lists: origin first, then effect.' });
-    SB.connect(q.id, l1.id); SB.connect(q.id, l2.id); SB.connect(idea.id, l2.id); SB.connect(q.id, l3.id);
-    SB.connect(q.id, idea.id, 'the answer may be formal, not historical');
-    SB.connect(idea.id, q2.id, 'a catalogue is a list too');
+    const x2 = mk('connection', { title: 'A list is an argument without connectives', members: [n3.id, n4.id, n5.id, n6.id], x: 260, y: -20, hue: 2,
+      body: 'Each of these says the list changes the thing listed by taking it out of its sentence. Compare [@' + G + ', ch. 5] with [@' + ECO + '].' });
+    const x3 = mk('connection', { title: 'Towards a theory of the Babylonian List', members: [x1.id, x2.id, q.id], x: -60, y: -160, hue: 4,
+      body: 'A connection between connections: origin first, then effect.' });
+    const x4 = mk('connection', { members: [q.id, n7.id], x: 600, y: -300 });
+    const q2 = mk('question', { title: 'Is a library a memory or a way of forgetting?', x: 1560, y: 140 });
+    const n8 = mk('note', { kind: 'observation', x: 1700, y: 300, body: 'A catalogue records what was kept, and so quietly records what was not.' });
+    const x5 = mk('connection', { title: 'A catalogue is a list too', members: [x2.id, q2.id, n8.id], x: 1180, y: 60, hue: 1 });
+    mk('hub', { title: 'Writing', x: -60, y: -520, hue: 0, body: 'Example hub. Delete it whenever you like; what it groups stays.',
+      members: [q.id, n1.id, n2.id, n3.id, n4.id, n5.id, n6.id, x1.id, x2.id, x3.id, s1.id, s2.id, s3.id] });
+    mk('hub', { title: 'Memory', x: 1560, y: -120, hue: 1, members: [q2.id, n8.id, x5.id, x2.id] });   // x2 belongs to both hubs
+    void x4;
     await SB.store.flush();
   };
 })(window.SB);

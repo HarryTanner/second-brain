@@ -10,76 +10,83 @@ const shots = process.argv[2];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const shot = async (name) => { if (shots) { await page.waitForTimeout(600); await page.screenshot({ path: `${shots}/${name}.png` }); } };
   const count = (type) => page.evaluate((t) => SB.all(t).length, type);
-  const clickNode = async (id) => { const [x, y] = await page.evaluate((i) => { const n = SB.map.byId.get(i); return SB.map.toScreen(n.x, n.y); }, id); await page.mouse.click(x, y); };
+  const clickNode = async (id) => { const [x, y] = await page.evaluate((i) => { const n = SB.map.byId.get(i); return SB.map.toScreen(n.x, n.y); }, id); await page.mouse.click(x, y); await page.waitForTimeout(400); };
+  const find = (type, text) => page.evaluate(([t, s]) => (SB.all(t).find((e) => (e.title || e.body || '').includes(s)) || {}).id, [type, text]);
+  const add = async (type) => { await page.click('#tools button.primary'); await page.click(`#addmenu [data-add=${type}]`); };
+  const submit = () => page.click('#dlg button[type=submit]');
 
   await page.goto('http://localhost:8765/index.html?storage=browser');
   await page.click('#e-example');
-  await page.waitForFunction(() => SB.all('city').length === 2);
-  await page.waitForTimeout(400); await shot('1-universe');
+  await page.waitForFunction(() => SB.all('hub').length === 2);
+  await page.waitForTimeout(400); await shot('1-everything');
+  const q = await find('question', 'Why did writing'), x2 = await find('connection', 'argument without'), x1 = await find('connection', 'come before prose');
+  assert.strictEqual(await page.evaluate((id) => SB.hubsOf(id).length, x2), 2, 'a connection can sit in two hubs');
 
-  // Open the question by clicking it on the map.
-  const qid = await page.evaluate(() => SB.all('question')[0].id);
-  await page.click('#z-fit'); await page.waitForTimeout(600);
-  await clickNode(qid);
-  await page.waitForFunction((id) => location.hash === '#/n/' + id, qid);
-  await shot('2-question');
-
-  // Select a research line and add a note line-by-line.
-  const rid = await page.evaluate(() => SB.all('research')[1].id);
-  await clickNode(rid);
-  await page.fill('#panel section textarea', 'Writing makes the list visible as a thing.');
-  await page.fill('#panel input[placeholder^="p. 42"]', 'p. 81');
-  const before = await count('note');
-  await page.keyboard.press('Control+Enter');
-  assert.strictEqual(await count('note'), before + 1, 'note added');
-  await shot('3-research');
-
-  // A question that follows from a note: linked to the note, shown as a new line out of it.
-  const nid = await page.evaluate(() => SB.all('note').find((n) => n.locator === 'p. 81').id);
-  await clickNode(nid);
-  await page.click('#panel [data-follow=question]');
-  await page.fill('#dlg input', 'Does the list make the thing, or find it?');
-  await page.click('#dlg button[type=submit]');
-  const follow = await page.evaluate((n) => { const q = SB.all('question').find((x) => x.title.startsWith('Does the list')); return { linked: SB.connsOf(q.id).some((c) => SB.other(c, q.id).id === n), onMap: SB.map.byId.has(q.id), noteInside: SB.membersOf(q).ids.has(n) }; }, nid);
-  assert.deepStrictEqual(follow, { linked: true, onMap: true, noteInside: true }, 'question follows from the note');
-  await shot('3b-follow-on');
-
-  // Back on the main map: a free-standing note (no City), a question, and an inter-city connection.
-  await page.click('#crumbs button'); await page.waitForTimeout(700);
-  const add = async (type) => { await page.click('#tools button.primary'); await page.click(`#addmenu [data-add=${type}]`); };
-  await page.evaluate(() => { SB.map.cam = { x: 800, y: -900, k: 1 }; });   // far from any City
-  await add('note');
-  await page.fill('#dlg textarea', 'A stray thought that belongs nowhere yet.');
-  await page.click('#dlg button[type=submit]');
-  const stray = await page.evaluate(() => { const n = SB.all('note').find((x) => x.body.startsWith('A stray')); return { city: n.city || null, placed: n.x != null, onMap: SB.map.byId.has(n.id), links: SB.connsOf(n.id).length }; });
-  assert.deepStrictEqual(stray, { city: null, placed: true, onMap: true, links: 0 }, 'free-standing note');
-  await add('question');
-  await page.fill('#dlg input', 'What does a catalogue forget?');
-  await page.click('#dlg button[type=submit]');
-  assert.strictEqual(await page.evaluate(() => SB.all('question').find((q) => q.title.startsWith('What does')).city || null), null, 'question needs no City');
-  await page.click('#z-fit'); await page.waitForTimeout(700);
-  const ids = await page.evaluate(() => SB.all('question').map((q) => q.id));
-  const conns = await count('connection');
-  await page.keyboard.press('Escape'); await page.keyboard.press('c');
-  await clickNode(ids[0]); await clickNode(ids[1]);
-  await page.fill('#dlg textarea', 'inter-city link');
-  await page.click('#dlg button[type=submit]');
-  assert.strictEqual(await count('connection'), conns + 1, 'connection made');
-  await shot('4-connected');
-
-  // A quote added from the Add menu can cite the bibliography straight away.
-  await add('note');
+  // A note that follows from a question and cites a source with a page.
+  await clickNode(q);
+  await page.click('#panel [data-follow=note]');
   await page.fill('#dlg textarea', 'The list relies on discontinuity rather than continuity.');
   await page.selectOption('#dlg select', 'quote');
   await page.fill('#dlg input[type=search]', 'goody');
   await page.click('#dlg .picklist .item');
   await page.fill('#dlg input[placeholder^="p. 42"]', 'p. 81');
-  await page.click('#dlg button[type=submit]');
-  const quote = await page.evaluate(() => { const n = SB.all('note').find((x) => x.body.startsWith('The list relies')); return { kind: n.kind, source: n.source, locator: n.locator, joined: !!SB.get(n.research), cite: !!document.querySelector('#panel .cite') }; });
-  assert.deepStrictEqual(quote, { kind: 'quote', source: 'goody1977domestication', locator: 'p. 81', joined: true, cite: true }, 'quote cites the bibliography');
-  await shot('4b-cited-quote');
+  await submit();
+  const n = await find('note', 'The list relies');
+  assert.deepStrictEqual(await page.evaluate(([n, q]) => { const e = SB.get(n); return { body: e.body, kind: e.kind, linked: SB.connsOf(n).some((c) => c.members.includes(q)), refs: document.querySelectorAll('#panel .refs .cite').length }; }, [n, q]),
+    { body: 'The list relies on discontinuity rather than continuity. [@goody1977domestication, p. 81]', kind: 'quote', linked: true, refs: 1 }, 'note cites its source inline and follows the question');
 
-  // Bibliography: import a Zotero CSL JSON export and a BibTeX file, search, start reading.
+  // A question that follows from that note.
+  await page.click('#panel [data-follow=question]');
+  await page.fill('#dlg input', 'Does the list make the thing, or find it?');
+  await submit();
+  const q3 = await find('question', 'Does the list make');
+  assert(await page.evaluate(([a, b]) => SB.connsOf(a).some((c) => c.members.includes(b)), [q3, n]), 'question is connected to the note it came from');
+  await shot('2-follow-on');
+
+  // Connect three things at once and name the idea; then connect that connection to another connection.
+  await page.keyboard.press('Escape'); await page.click('#z-fit'); await page.waitForTimeout(700);
+  await page.keyboard.press('c');
+  for (const id of [q3, n, await find('note', 'My own lists')]) await clickNode(id);
+  await page.click('#hint button.primary');
+  await page.fill('#dlg input', 'Lists manufacture their objects');
+  await submit();
+  const idea = await find('connection', 'Lists manufacture');
+  assert.strictEqual(await page.evaluate((id) => SB.get(id).members.length, idea), 3, 'a connection joins three things');
+  await page.click('#panel button:has-text("+ Connect to")');
+  await page.fill('#dlg input', 'come before prose');
+  await page.click('#dlg .picklist .item');
+  await submit();
+  assert(await page.evaluate(([a, b]) => SB.all('connection').some((c) => c.members.length === 2 && c.members.includes(a) && c.members.includes(b)), [idea, x1]), 'a connection between connections');
+
+  // A connection can cite a source too.
+  await clickNode(idea);
+  await page.click('#panel [data-cite]');
+  await page.fill('#dlg input[type=search]', 'eco');
+  await page.click('#dlg .picklist .item');
+  await page.fill('#dlg input', 'p. 113');
+  await submit();
+  assert.strictEqual(await page.evaluate((id) => SB.get(id).body, idea), '[@eco2009infinity, p. 113]', 'connection cites a source with a page');
+  await shot('3-connection');
+
+  // A free-standing note: in no hub, connected to nothing.
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await add('note');
+  await page.fill('#dlg textarea', 'A stray thought that belongs nowhere yet.');
+  await submit();
+  const stray = await find('note', 'A stray thought');
+  assert.deepStrictEqual(await page.evaluate((id) => [SB.connsOf(id).length, SB.hubsOf(id).length, SB.map.byId.has(id)], stray), [0, 0, true], 'free-standing note');
+
+  // A hub groups things without owning them.
+  await page.keyboard.press('Escape');
+  await add('hub');
+  await page.fill('#dlg input', 'Loose ends');
+  await submit();
+  await clickNode(stray); await clickNode(x2);
+  await page.click('#hint button.primary');
+  const hub = await find('hub', 'Loose ends');
+  assert.deepStrictEqual(await page.evaluate(([h, a, b]) => [SB.get(h).members.join() === [a, b].join(), SB.hubsOf(b).length], [hub, stray, x2]), [true, 3], 'hub membership is not exclusive');
+
+  // Bibliography: import a Zotero CSL JSON export and a BibTeX file; duplicates add nothing; paste a reference.
   const csl = [{ id: 'http://zotero.org/users/1/items/ABCD2345', type: 'book', title: 'Orality and Literacy', author: [{ family: 'Ong', given: 'Walter J.' }], issued: { 'date-parts': [['1982']] }, publisher: 'Methuen', 'publisher-place': 'London' },
     { id: 'http://zotero.org/users/1/items/EFGH2345', type: 'article-journal', title: 'The Consequences of Literacy', author: [{ family: 'Goody', given: 'Jack' }, { family: 'Watt', given: 'Ian' }], issued: { 'date-parts': [[1963]] }, 'container-title': 'Comparative Studies in Society and History', volume: '5', issue: '3', page: '304-345' }];
   await page.click('#btn-bib');
@@ -87,27 +94,45 @@ const shots = process.argv[2];
   await page.waitForFunction(() => SB.db.sources.size === 5);
   await page.setInputFiles('#file', [{ name: 'extra.bib', mimeType: 'text/plain', buffer: Buffer.from('@book{havelock1963preface, title={Preface to Plato}, author={Havelock, Eric A.}, year={1963}, publisher={Harvard University Press}}') },
     { name: 'copy of library.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(csl)) }]);
-  await page.waitForFunction(() => SB.db.sources.size === 6);   // the duplicate export adds nothing
+  await page.waitForFunction(() => SB.db.sources.size === 6);
   await page.waitForTimeout(300);
-  assert.strictEqual(await page.evaluate(() => SB.bib.zoteroLink(SB.db.sources.get('ong1982orality'))), 'zotero://select/library/items/ABCD2345');
+  await page.click('#dlg button:has-text("Add a source")');
+  await page.fill('#dlg textarea', '@book{mcluhan1962gutenberg, title={The Gutenberg Galaxy}, author={McLuhan, Marshall}, year={1962}, publisher={University of Toronto Press}}');
+  await submit();
+  await page.waitForFunction(() => SB.db.sources.has('mcluhan1962gutenberg'));
   await page.fill('#dlg input[type=search]', 'literacy');
   assert.strictEqual(await page.locator('#dlg .picklist .item').count(), 2, 'search narrows the list');
-  await shot('5-bibliography');
-  await page.click('#dlg .picklist .item >> nth=0');
+  await shot('4-bibliography');
+  await page.click('#dlg .picklist .item >> nth=1');
   await page.click('#dlg .src-open button.primary');
-  const read = await page.evaluate(() => { const r = SB.all('research').find((x) => x.source === 'goody1963consequences'); return r && { sel: SB.state.sel === r.id, onMap: SB.map.byId.has(r.id) }; });
-  assert.deepStrictEqual(read, { sel: true, onMap: true }, 'reading a source from the bibliography, free-standing');
-  await shot('6-free-research');
+  const ong = await page.evaluate(() => { const s = SB.sourceEnt('ong1982orality'); return s && { sel: SB.state.sel === s.id, onMap: SB.map.byId.has(s.id), zotero: SB.bib.zoteroLink(SB.db.sources.get(s.key)) }; });
+  assert.deepStrictEqual(ong, { sel: true, onMap: true, zotero: 'zotero://select/library/items/ABCD2345' }, 'a source from the bibliography goes on the map');
+
+  // Notes taken from a source, line by line, each with its page.
+  await page.fill('#panel section textarea', 'Writing restructures consciousness.');
+  await page.fill('#panel input[placeholder^="p. 42"]', 'p. 77');
+  await page.keyboard.press('Enter');
+  assert.strictEqual(await page.evaluate(() => SB.citing('ong1982orality').map((e) => e.body).join()), 'Writing restructures consciousness. [@ong1982orality, p. 77]');
+  await shot('5-source');
+
+  // Focus shows one thing and what it touches; everything is still there afterwards.
+  const total = await page.evaluate(() => SB.map.scene.nodes.length);
+  await page.evaluate((id) => SB.app.focusOn(id), x2); await page.waitForTimeout(500);
+  const focused = await page.evaluate(() => SB.map.scene.nodes.length);
+  assert(focused > 3 && focused < total, 'focus narrows the map');
+  await shot('6-focus');
+  await page.click('#crumbs button'); await page.waitForTimeout(500);
+  assert.strictEqual(await page.evaluate(() => SB.map.scene.nodes.length), total);
 
   // Everything must survive a reload from the Markdown files.
   await page.evaluate(() => SB.store.flush());
   const snapshot = await page.evaluate(() => SB.db.ents.size);
   await page.reload();
-  await page.waitForFunction(() => window.SB && SB.all('city').length === 2);
+  await page.waitForFunction(() => window.SB && SB.all('hub').length === 3 && SB.db.sources.size === 7);
   assert.strictEqual(await page.evaluate(() => SB.db.ents.size), snapshot, 'all entities reloaded');
-  assert.strictEqual(await page.evaluate(() => SB.db.sources.size), 6, 'bibliography reloaded');
-  const file = await page.evaluate(async () => { const n = SB.all('note').find((x) => x.locator === 'p. 81'); const d = await SB.store.root.getDirectoryHandle('notes'); return (await (await d.getFileHandle(n.id + '.md')).getFile()).text(); });
-  assert(file.includes('[@goody1977domestication, p. 81]'), 'note file carries its citation');
+  assert.strictEqual(await page.evaluate(() => SB.db.sources.size), 7, 'bibliography reloaded');
+  const file = await page.evaluate(async (id) => { const d = await SB.store.root.getDirectoryHandle('notes'); return (await (await d.getFileHandle(id + '.md')).getFile()).text(); }, n);
+  assert(file.includes('[@goody1977domestication, p. 81]') && !/^source:/m.test(file), 'note file carries its citation inline');
   if (shots) console.log(file);
   assert.deepStrictEqual(errors, [], 'no console errors');
   await browser.close();

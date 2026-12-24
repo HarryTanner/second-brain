@@ -5,7 +5,7 @@ window.SB = window.SB || {};
   SB.SILVER = '#cfd6e0';
   SB.AI_COLOR = '#5ef2ff';
 
-  const PREFIX = { city: 'c', question: 'q', idea: 'i', research: 'r', note: 'n', list: 'l', connection: 'x' };
+  const PREFIX = { source: 's', note: 'n', question: 'q', connection: 'x', hub: 'h' };
   SB.uid = (type) => (PREFIX[type] || 'e') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   SB.hash = (s) => { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
   SB.clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -49,8 +49,19 @@ window.SB = window.SB || {};
     return { meta, body: m[2].trim() };
   };
 
-  const CITE_LINE = /\n*^\[@[^\]\n]+\]\s*$/m;
+  /* ---- Citations: Zotero / pandoc markup written inline, e.g. [@goody1977, p. 81] or [@a, p. 2; @b] ---- */
+  const CITE = /\[([^\[\]]*@[^\[\]]+)\]/g;
   SB.citeMark = (key, locator) => '[@' + key + (locator ? ', ' + locator : '') + ']';
+  SB.cites = (text) => {
+    const out = [];
+    for (const m of String(text || '').matchAll(CITE)) for (const part of m[1].split(';')) {
+      const c = /@([\w:.#$%&+?<>~\/-]*[\w])\s*(?:,\s*(.+))?$/.exec(part.trim());
+      if (c) out.push({ key: c[1], locator: (c[2] || '').trim() });
+    }
+    return out;
+  };
+  /* Text without its citation marks, for labels. */
+  SB.plain = (text) => String(text || '').replace(CITE, '').replace(/\s+/g, ' ').replace(/\s([.,;:])/g, '$1').trim();
 
   /* Entity -> Markdown file text */
   SB.serialize = (ent) => {
@@ -61,10 +72,7 @@ window.SB = window.SB || {};
       if (v == null || v === '') continue;
       lines.push(k + ': ' + fmtVal(v));
     }
-    let body = (ent.body || '').trim();
-    // Notes carry their citation in pandoc/Zotero syntax so the file reads well on its own.
-    if (ent.type === 'note' && ent.source) body += '\n\n' + SB.citeMark(ent.source, ent.locator);
-    return '---\n' + lines.join('\n') + '\n---\n\n' + body + '\n';
+    return '---\n' + lines.join('\n') + '\n---\n\n' + (ent.body || '').trim() + '\n';
   };
 
   /* Markdown file text -> entity */
@@ -72,7 +80,6 @@ window.SB = window.SB || {};
     const { meta, body } = SB.parseDoc(text);
     const ent = { ...meta, body };
     if (!ent.id) ent.id = fallbackId;
-    if (ent.type === 'note') ent.body = body.replace(CITE_LINE, '').trim();
     return ent;
   };
 })(window.SB);
