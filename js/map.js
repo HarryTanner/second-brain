@@ -20,7 +20,7 @@
       this.c = canvas; this.g = canvas.getContext('2d');
       this.cam = { x: 0, y: 0, k: 1 };
       this.scene = { nodes: [], edges: [], glows: [] }; this.byId = new Map();
-      this.sel = null; this.hover = null; this.marks = new Set(); this.on = {};
+      this.sel = null; this.hover = null; this.marks = new Set(); this.lit = new Map(); this.on = {};
       let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       this.stars = Array.from({ length: 520 }, () => ({ x: rnd(), y: rnd(), s: rnd() < 0.08 ? 2 : 1, a: 0.15 + rnd() * 0.6, p: 0.02 + rnd() * 0.1,
         c: rnd() < 0.2 ? '#aecbff' : rnd() < 0.1 ? '#ffd9c2' : '#ffffff' }));
@@ -78,6 +78,16 @@
       const cam = { x: (x0 + x1) / 2 + pad / 2 / k, y: (y0 + y1) / 2, k };
       if (animate) this.fly(cam.x, cam.y, cam.k); else { this._fly++; this.cam = cam; this.draw(); this.on.view && this.on.view(); }
     }
+
+    /* Bring a thing into view, with its text, if it is not. */
+    show(id) {
+      const n = this.byId.get(id); if (!n) return;
+      const pad = this.w > 900 ? this.padRight || 0 : 0, [x0, y0] = this.toScreen(n.x + n.box.x0, n.y + n.box.y0), [x1, y1] = this.toScreen(n.x + n.box.x1, n.y + n.box.y1);
+      if (x0 > 20 && y0 > 60 && x1 < this.w - pad - 20 && y1 < this.h - 50 && this.cam.k >= 0.45) return;
+      const k = Math.max(this.cam.k, 0.8); this.fly(n.x + (n.box.x0 + n.box.x1) / 2 + pad / 2 / k, n.y + (n.box.y0 + n.box.y1) / 2, k);
+    }
+    /* Ring things in gold for a few seconds. */
+    flash(ids) { const until = performance.now() + 5000; for (const id of ids) this.lit.set(id, until); this.draw(); }
 
     _bind() {
       const c = this.c; let down = null;
@@ -174,6 +184,14 @@
         }
       }
       for (const n of this.scene.nodes) if (n.shape !== 'city') this._node(n);
+      for (const [id, until] of this.lit) {
+        const n = this.byId.get(id), left = (until - performance.now()) / 5000; if (left <= 0) { this.lit.delete(id); continue; }
+        if (!n) continue;
+        const [x, y] = this.toScreen(n.x + n.box.x0, n.y + n.box.y0), out = 7 + 10 * Math.max(0, left - 0.9) * 10;
+        g.globalAlpha = Math.min(1, left * 2); g.strokeStyle = '#ffd591'; g.lineWidth = 2; g.shadowColor = '#ffd591'; g.shadowBlur = 14;
+        g.beginPath(); g.roundRect(x - out, y - out, (n.box.x1 - n.box.x0) * k + 2 * out, (n.box.y1 - n.box.y0) * k + 2 * out, 12); g.stroke(); g.globalAlpha = 1; g.shadowBlur = 0;
+      }
+      if (this.lit.size && !this._glow) this._glow = setTimeout(() => { this._glow = 0; this.draw(); }, 70);
     }
 
     _city(n) {

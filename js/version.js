@@ -1,0 +1,7 @@
+/* Raise `number` by one with every change that others should get, and say in `news` what is new. Nothing else belongs in this
+   file: the page reads the newest copy of it on GitHub, as text, to see whether there is an update. */
+window.SB = window.SB || {};
+window.SB.version = {
+  number: 1,
+  news: 'Undo and redo, live notes from an AI you talk to in its own window, and updates with one click.',
+};

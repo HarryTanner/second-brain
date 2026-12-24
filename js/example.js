@@ -8,9 +8,8 @@
     { id: 'eco2009infinity', 'citation-key': 'eco2009infinity', type: 'book', title: 'The Infinity of Lists',
       author: [{ family: 'Eco', given: 'Umberto' }], issued: { 'date-parts': [[2009]] }, publisher: 'Rizzoli', 'publisher-place': 'New York' },
   ];
-  SB.loadExample = async () => {
-    await SB.store.writeBib('example.json', JSON.stringify(BIB, null, 2));
-    await SB.bib.load();
+  SB.loadExample = () => {
+    SB.bib.put('example.json', JSON.stringify(BIB, null, 2));
     const mk = SB.create, G = 'goody1977domestication', SCH = 'schmandtbesserat1992before', ECO = 'eco2009infinity';
     const s1 = mk('source', { key: SCH, x: -560, y: 380 }), s2 = mk('source', { key: G, x: -40, y: 400 }), s3 = mk('source', { key: ECO, x: 420, y: 380 });
     const q = mk('question', { title: 'Why did writing begin with lists?', x: -60, y: -300 });
@@ -37,6 +36,6 @@
     void x4;
     for (const e of SB.db.ents.values()) { e.x = Math.round(e.x * 1.75); e.y = Math.round(e.y * 1.7); }   // room for the full texts
     SB.separate();
-    await SB.store.flush();
+    SB.commit('load the example');
   };
 })(window.SB);

@@ -1,155 +1,167 @@
 /* Second Brain — storage. One Markdown file per entity inside a folder the user picks
-   (File System Access API), or inside the browser's private storage (same API, OPFS).
-   A cloud backend only has to provide the same five calls: loadAll, queueSave, remove, readBib, writeBib. */
+   (File System Access API), or inside the browser's private storage (same API, OPFS), plus backup.json. */
 (function (SB) {
-  const DIRS = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
+  const APP = 'second-brain', DIRS = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
   const LEGACY = ['cities', 'nodes', 'research', 'lists'];   // folders written by the first version
-  const st = (SB.store = { root: null, kind: null, name: '', dirty: new Map(), chain: Promise.resolve(), timer: null, onStatus: () => {} });
+  const st = (SB.store = { root: null, kind: null, name: '', dirty: new Map(), bib: new Map(), chain: Promise.resolve(), timer: null, onStatus: () => {},
+    disk: new Map(), diskBib: new Map(), seen: new Map(), unsure: new Map(), onOutside: () => {} });   // what the files said when last read or written, and their time stamps
   const sub = (name) => st.root.getDirectoryHandle(name, { create: true });
+  let looking = '';
+  const BIB = /\.(json|bib|bibtex)$/i;
 
-  async function write(dir, name, text) {
-    const d = await sub(dir);
-    const f = await d.getFileHandle(name, { create: true });
-    const w = await f.createWritable();
-    await w.write(text);
-    await w.close();
-  }
+  async function put(d, name, text) { const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close(); }
+  const mark = (f) => f.lastModified + ':' + f.size;
+  /* Write one of our files, and remember it so that it is not taken for someone else's change. */
+  async function save(dir, name, text) { const d = await sub(dir); await put(d, name, text); st.seen.set(dir + '/' + name, mark(await (await d.getFileHandle(name)).getFile())); }
+  const drop = async (dir, name) => { try { await (await sub(dir)).removeEntry(name); } catch (e) { if (e.name !== 'NotFoundError') throw e; } };
 
   st.canPickFolder = () => typeof window.showDirectoryPicker === 'function';
-  st.pickFolder = () => window.showDirectoryPicker({ id: 'second-brain', mode: 'readwrite' });
-  st.browserRoot = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('second-brain', { create: true });
-  st.open = (handle, kind) => { st.root = handle; st.kind = kind; st.name = kind === 'browser' ? 'Browser storage' : handle.name; };
+  st.pickFolder = () => window.showDirectoryPicker({ id: APP, mode: 'readwrite' });
+  st.browserRoot = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(APP, { create: true });
+  st.open = (handle, kind) => {
+    st.root = handle; st.kind = kind; st.name = kind === 'browser' ? 'Browser storage' : handle.name;
+    for (const m of [st.disk, st.diskBib, st.seen, st.unsure, st.dirty, st.bib]) m.clear(); looking = '';
+  };
 
-  /* ---- noticing files that something else (an AI, a text editor) wrote into the folder ---- */
-  const seen = new Map(), writing = new Set(), stampOf = (f) => f.lastModified + ':' + f.size;
-  st.dirOf = (type) => DIRS[type];
-  st.busy = (id) => st.dirty.has(id) || writing.has(id);
-  st.forget = (dir, name) => seen.delete(dir + '/' + name);
-  st.changed = async () => {
+  /* Everything in the folder that is new or different since it was last read or written.
+     live: a file that cannot be read may still be half written, so it is only complained of when it stays as it is.
+     only: just these entities, checked before they are overwritten. A missing file is never taken for a deletion. */
+  st.pull = async (only, live) => {
+    const out = { files: [], bib: [], errors: [], bad: new Set(), partial: !!only };
+    const each = async (dir, ok, fn) => {
+      let d; try { d = await st.root.getDirectoryHandle(dir); } catch (e) { if (e.name === 'NotFoundError') return; throw e; }
+      const names = []; for await (const [name, fh] of d.entries()) if (fh.kind === 'file' && ok(name)) names.push([name, fh]);
+      await Promise.all(names.map(async ([name, fh]) => {
+        const key = dir + '/' + name; let m;
+        try {
+          const f = await fh.getFile(); m = mark(f); if (st.seen.get(key) === m) return;
+          const text = await f.text(); if (!text.trim()) return;                   // still being written
+          fn(name, text); st.seen.set(key, m); st.unsure.delete(key);
+        } catch (e) {
+          if (e.name === 'NotFoundError' || e.name === 'NotReadableError') return;    // vanished or locked: next time
+          if (live && st.unsure.get(key) !== m) return void st.unsure.set(key, m);
+          st.seen.set(key, m); st.unsure.delete(key); out.bad.add(key);
+          out.errors.push(key + ' was not used: ' + e.message + '.');
+        }
+      }));
+    };
+    try {
+      for (const type in DIRS) await each(DIRS[type], (n) => n.endsWith('.md') && (!only || only.has(n.slice(0, -3))), (name, text) => {
+        const id = name.slice(0, -3), raw = SB.live.read(text, id, type), now = SB.canon(raw), base = st.disk.get(id);
+        if (live && !base && !SB.live.filled(raw)) throw new Error('it holds nothing yet');
+        if (now !== base) { out.files.push({ id, raw, base }); st.disk.set(id, now); }
+      });
+      if (!only) await each('bibliography', (n) => BIB.test(n), (name, text) => {
+        if (text === st.diskBib.get(name)) return;
+        try { SB.bib.parseFile(name, text); } catch (e) { throw new Error('it is not a complete list of sources (' + e.message + ')'); }
+        out.bib.push({ name, text, base: st.diskBib.get(name) }); st.diskBib.set(name, text);
+      });
+    } catch (e) { forget(out); throw e; }
+    return out;
+  };
+  /* What was read but could not be taken in is read again next time. */
+  const forget = (r) => {
+    for (const f of r.files) { st.seen.delete(DIRS[f.raw.type] + '/' + f.id + '.md'); if (f.base) st.disk.set(f.id, f.base); else st.disk.delete(f.id); }
+    for (const f of r.bib) { st.seen.delete('bibliography/' + f.name); if (f.base) st.diskBib.set(f.name, f.base); else st.diskBib.delete(f.name); }
+  };
+  const takeIn = async (only, live) => { const r = await st.pull(only, live); try { st.onOutside(r); } catch (e) { forget(r); throw e; } };
+  /* Look for changes made by others, in turn with our own writing. */
+  st.look = () => (st.chain = st.chain.then(async () => { if (SB.live.on && st.ready && st.kind === 'folder') await takeIn(null, true); }).catch((e) => console.warn('Could not look at the folder', e)));
+
+  /* ---- brains written by the first version ---- */
+  st.isLegacy = async () => {
+    for (const dir of LEGACY) try { for await (const [name] of (await st.root.getDirectoryHandle(dir)).entries()) if (name.endsWith('.md')) return true; } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    return false;
+  };
+  st.loadLegacy = async () => {
     const out = [];
-    for (const dir of Object.values(DIRS)) for await (const [name, fh] of (await sub(dir)).entries()) {
-      if (fh.kind !== 'file' || !name.endsWith('.md')) continue;
-      let file; try { file = await fh.getFile(); } catch (e) { continue; }
-      const key = dir + '/' + name, s = stampOf(file);
-      if (seen.get(key) !== s) { seen.set(key, s); out.push([dir, name, file]); }
+    for (const dir of [...Object.values(DIRS), ...LEGACY]) {
+      let d; try { d = await st.root.getDirectoryHandle(dir); } catch (e) { continue; }
+      for await (const [name, fh] of d.entries()) {
+        if (fh.kind !== 'file' || !name.endsWith('.md')) continue;
+        try { const ent = SB.deserialize(await (await fh.getFile()).text(), name.slice(0, -3)); ent._dir = dir; if (ent.type) out.push(ent); } catch (e) { console.warn('Skipped unreadable file', dir + '/' + name, e); }
+      }
     }
     return out;
   };
-  st.bibChanged = async () => {
-    const parts = [];
-    for await (const [name, fh] of (await sub('bibliography')).entries()) if (fh.kind === 'file' && /\.(json|bib|bibtex)$/i.test(name)) parts.push(name + stampOf(await fh.getFile()));
-    const now = parts.sort().join('|'), was = st.bibStamp;
-    st.bibStamp = now;
-    return was !== now;
-  };
-
-  st.loadAll = async () => {
-    const out = [];
-    seen.clear(); writing.clear(); st.bibStamp = undefined;
-    const read = async (dir, create) => {
-      let d; try { d = await st.root.getDirectoryHandle(dir, { create }); } catch (e) { return; }
-      for await (const [name, fh] of d.entries()) {
-        if (fh.kind !== 'file' || !name.endsWith('.md')) continue;
-        try {
-          const file = await fh.getFile(), ent = SB.deserialize(await file.text(), name.slice(0, -3));
-          ent._dir = dir; seen.set(dir + '/' + name, stampOf(file));
-          ent.created = ent.created || new Date(file.lastModified).toISOString();   // written by an AI or by hand
-          if (ent.type) out.push(ent);
-        } catch (e) { console.warn('Skipped unreadable file', dir + '/' + name, e); }
-      }
-    };
-    for (const dir of new Set(Object.values(DIRS))) await read(dir, true);
-    for (const dir of LEGACY) await read(dir, false);
-    return out;
-  };
-  /* Remove a file written by an earlier version, once its content has been converted. */
+  /* Remove a file written by an earlier version, once its content has been converted and saved. */
   st.removeLegacy = (dir, id) => { st.chain = st.chain.then(async () => (await st.root.getDirectoryHandle(dir)).removeEntry(id + '.md')).catch(() => {}); };
 
   /* ---- backup.json: the whole brain in one file, kept beside the folders and rewritten after every change ---- */
   st.BACKUP = 'backup.json';
-  st.snapshot = async () => JSON.stringify({ app: 'second-brain', format: 2, saved: new Date().toISOString(),
-    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), ai: st.ai || undefined, view: st.view || undefined, bibliography: await st.readBib() }, null, 1);
   st.view = null;      // where you are on the map; kept in the backup so an update resumes there
-  st.ai = false;       // whether CLAUDE.md, the instructions for an AI, is kept in the folder
   st.ready = false;    // no backup is written while a brain is still loading, or a half-read one could replace a good one
-  st.readBackup = async () => {
+  st.snapshot = () => JSON.stringify({ app: APP, format: 2, saved: new Date().toISOString(),
+    entities: [...SB.db.ents.values()].map((e) => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }),
+    view: st.view || undefined, bibliography: [...SB.bib.texts].map(([name, text]) => ({ name, text })), history: SB.history.saved() }, null, 1);
+  /* Why a parsed backup is not one of ours, or null. */
+  st.foreign = (b) => (b && b.app && b.app !== APP ? 'It holds a backup of another app (' + b.app + ').' : null);
+  st.readBackup = async (root = st.root) => {
     let text;
-    try { text = await (await (await st.root.getFileHandle(st.BACKUP)).getFile()).text(); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
-    try { const b = JSON.parse(text); if (Array.isArray(b.entities)) return b; } catch (e) { /* damaged */ }
+    try { text = await (await (await root.getFileHandle(st.BACKUP)).getFile()).text(); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
     if (!text.trim()) return null;
-    const f = await st.root.getFileHandle('backup-damaged.json', { create: true }), w = await f.createWritable();   // never overwrite what may be repairable
-    await w.write(text); await w.close();
+    try { const b = JSON.parse(text); if (st.foreign(b) || Array.isArray(b.entities)) return b; } catch (e) { /* damaged */ }
+    await put(root, 'backup-damaged.json', text);   // never overwrite what may be repairable
     return { damaged: true, entities: [] };
   };
-  st.writeBackup = async () => {
-    if (!st.ready) return;
-    const f = await st.root.getFileHandle(st.BACKUP, { create: true }), w = await f.createWritable();
-    await w.write(await st.snapshot()); await w.close();
-  };
-  st.backupSoon = () => { st.chain = st.chain.then(st.writeBackup).catch((e) => { console.error(e); st.onStatus('error'); }); };
-  /* Take from a backup whatever the folder lacks or holds in an older version. Returns how many things were restored. */
-  st.restore = async (b) => {
-    let n = 0;
-    const stamp = (e) => String(e.modified || e.created || '');
+  st.writeBackup = async () => { if (st.ready) await put(st.root, st.BACKUP, st.snapshot()); };
+  st.backupSoon = () => { st.chain = st.chain.then(st.writeBackup).catch(failed); };
+  const failed = (e) => { console.error(e); st.onStatus('error'); };
+  /* Take from a backup whatever is missing here or older here. Changes memory only; returns what was taken.
+     A file without a time stamp was written by hand or by an AI after the backup, so it stays. */
+  st.restore = (b) => {
+    const took = { ents: [], bib: [] }, stamp = (e) => String(e.modified || e.created || '');
     for (const e of b.entities || []) {
-      const cur = SB.db.ents.get(e.id);
-      if (!e.id || !DIRS[e.type] || (cur && stamp(cur) >= stamp(e))) continue;
-      SB.db.ents.set(e.id, e); st.dirty.set(e.id, e); n++;
+      const cur = e && SB.db.ents.get(e.id);
+      if (!e || !e.id || !DIRS[e.type] || (cur && (!stamp(cur) || stamp(cur) >= stamp(e)))) continue;
+      SB.db.ents.set(e.id, e); took.ents.push(e);
     }
-    const have = new Set((await st.readBib()).map((f) => f.name));
-    for (const f of b.bibliography || []) if (f && f.name && !have.has(f.name)) { await st.writeBib(f.name, f.text); n++; }
-    return n;
+    for (const f of b.bibliography || []) if (f && f.name && !SB.bib.texts.has(f.name)) { SB.bib.texts.set(f.name, f.text); took.bib.push(f); }
+    return took;
   };
+  /* What you are looking at, for an AI beside you: “this one” is what is selected. Written only while the AI button is on. */
+  st.LOOKING = 'looking-at.json';
+  st.writeLooking = (text) => { st.chain = st.chain.then(async () => { if (!st.ready || st.kind !== 'folder' || text === looking) return; await put(st.root, st.LOOKING, text); looking = text; }).catch((e) => console.warn(e)); };
 
-  st.queueSave = (ent) => {
-    st.dirty.set(ent.id, ent);
-    st.onStatus('saving');
-    clearTimeout(st.timer);
-    st.timer = setTimeout(st.flush, 350);
-  };
+  const soon = () => { st.onStatus('saving'); clearTimeout(st.timer); st.timer = setTimeout(st.flush, 300); };
+  st.queueSave = (e) => { st.dirty.set(e.id, e); soon(); };
+  st.remove = (e) => { st.dirty.set(e.id, { gone: true, id: e.id, type: e.type }); soon(); };
+  st.queueBib = (name, text) => { st.bib.set(name, text); soon(); };
   st.flush = () => {
     clearTimeout(st.timer);
-    const batch = [...st.dirty.values()];
-    st.dirty.clear();
-    for (const ent of batch) {
-      writing.add(ent.id);
-      st.chain = st.chain.then(() => write(DIRS[ent.type], ent.id + '.md', SB.serialize(ent))).finally(() => { if (!st.dirty.has(ent.id)) writing.delete(ent.id); });
-    }
-    st.chain = st.chain.then(st.writeBackup).then(() => { if (!st.dirty.size) st.onStatus('saved'); }, (e) => { console.error(e); st.onStatus('error'); });
+    let batch = [], bib = [];
+    st.chain = st.chain.then(async () => {
+      const mine = [...st.dirty.values()].filter((e) => !e.gone).map((e) => e.id);
+      if (st.ready && st.kind === 'folder' && mine.length) await takeIn(new Set(mine));   // merge before overwriting
+      batch = [...st.dirty.values()]; bib = [...st.bib]; st.dirty.clear(); st.bib.clear();
+      const one = async (e) => {
+        if (e.gone) { await drop(DIRS[e.type], e.id + '.md'); st.disk.delete(e.id); st.seen.delete(DIRS[e.type] + '/' + e.id + '.md'); return; }
+        const text = SB.serialize(e), now = SB.canon(e); await save(DIRS[e.type], e.id + '.md', text); st.disk.set(e.id, now);
+      };
+      for (let i = 0; i < batch.length; i += 20) await Promise.all(batch.slice(i, i + 20).map(one));
+      for (const [name, text] of bib) if (text == null) { await drop('bibliography', name); st.diskBib.delete(name); st.seen.delete('bibliography/' + name); } else { await save('bibliography', name, text); st.diskBib.set(name, text); }
+      await st.writeBackup();
+      if (!st.dirty.size && !st.bib.size) st.onStatus('saved');
+    }).catch((e) => {   // keep what was not written, to try again with the next change
+      for (const x of batch) if (!st.dirty.has(x.id)) st.dirty.set(x.id, x);
+      for (const [n, t] of bib) if (!st.bib.has(n)) st.bib.set(n, t);
+      failed(e);
+    });
     return st.chain;
   };
-  st.remove = (ent) => {
-    st.dirty.delete(ent.id);
-    st.chain = st.chain.then(async () => (await sub(DIRS[ent.type])).removeEntry(ent.id + '.md')).catch(() => {});
-    st.onStatus('saving'); clearTimeout(st.timer); st.timer = setTimeout(st.flush, 350);
-  };
-
-  st.readBib = async () => {
-    const d = await sub('bibliography'), out = [];
-    for await (const [name, fh] of d.entries()) {
-      if (fh.kind === 'file' && /\.(json|bib|bibtex)$/i.test(name)) out.push({ name, text: await (await fh.getFile()).text() });
-    }
-    return out;
-  };
-  st.writeBib = async (name, text) => { await write('bibliography', name, text); await st.bibChanged(); if (SB.db.ents.size || SB.db.sources.size) st.backupSoon(); };
-  st.removeBib = async (name) => { await (await sub('bibliography')).removeEntry(name); await st.bibChanged(); st.backupSoon(); };
 
   /* Copy the whole brain into another folder (e.g. out of browser storage). */
   st.copyTo = async (target, from = st.root) => {
     for await (const [name, hnd] of from.entries()) {
       if (name === st.BACKUP && from === st.root) continue;
       if (hnd.kind === 'directory') await st.copyTo(await target.getDirectoryHandle(name, { create: true }), hnd);
-      else {
-        const w = await (await target.getFileHandle(name, { create: true })).createWritable();
-        await w.write(await hnd.getFile());
-        await w.close();
-      }
+      else await put(target, name, await hnd.getFile());
     }
   };
 
   /* Remember the last brain between visits. */
   const idb = (mode, fn) => new Promise((res, rej) => {
-    const r = indexedDB.open('second-brain', 1);
+    const r = indexedDB.open(APP, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
     r.onerror = () => rej(r.error);
     r.onsuccess = () => {

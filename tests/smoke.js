@@ -15,6 +15,7 @@ const shots = process.argv[2];
   const add = async (type) => { await page.click('#tools button.primary'); await page.click(`#addmenu [data-add=${type}]`); };
   const submit = () => page.click('#dlg button[type=submit]');
 
+  await page.route(/^https:/, (r) => r.fulfill({ body: require('fs').readFileSync(__dirname + '/../js/version.js', 'utf8'), headers: { 'access-control-allow-origin': '*' } }));   // GitHub: no update
   await page.goto('http://localhost:8765/index.html?storage=browser');
   await page.click('#e-example');
   await page.waitForFunction(() => SB.all('hub').length === 2);
@@ -151,6 +152,13 @@ const shots = process.argv[2];
   await shot('6-focus');
   await page.click('#crumbs button'); await page.waitForTimeout(500);
   assert.strictEqual(await page.evaluate(() => SB.map.scene.nodes.length), total);
+
+  // Undo: typing is one step, deleting comes back with its connections, moving is a step of its own.
+  const all = () => page.evaluate(() => JSON.stringify([...SB.db.ents.values()].map(SB.canon).sort())), was = await all();
+  await page.evaluate((id) => SB.app.goTo(SB.get(id)), idea); await page.fill('#panel textarea >> nth=0', 'Lists make'); await page.keyboard.type(' things up'); await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  assert.notStrictEqual(await all(), was); await page.click('#btn-undo'); assert.strictEqual(await all(), was, 'typing is undone in one step');
+  await page.evaluate((id) => SB.app.goTo(SB.get(id)), idea); await page.click('#panel button.danger'); await submit(); assert(!(await page.evaluate((id) => SB.get(id), idea)));
+  await page.keyboard.press('Control+z'); assert.strictEqual(await all(), was, 'a deletion is undone, with everything that pointed at it'); await page.keyboard.press('Control+Shift+z'); assert(!(await page.evaluate((id) => SB.get(id), idea))); await page.click('#btn-undo'); assert.strictEqual(await all(), was);
 
   // Everything must survive a reload from the Markdown files.
   await page.evaluate(() => SB.store.flush());

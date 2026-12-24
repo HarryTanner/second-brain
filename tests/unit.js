@@ -2,8 +2,8 @@
 const assert = require('assert');
 global.window = global;
 require('../js/util.js'); require('../js/biblio.js');
-global.SB.store = { queueSave() {}, remove() {} };
-require('../js/model.js');
+global.SB.store = { ready: false, queueSave() {}, remove() {}, queueBib() {}, backupSoon() {}, disk: new Map(), diskBib: new Map() };
+require('../js/model.js'); require('../js/history.js'); require('../js/live.js');
 const SB = global.SB;
 
 const note = { id: 'n-1', type: 'note', kind: 'quote', author: 'human', created: '2026-12-24T10:00:00.000Z', x: 20, y: -40, body: 'A list has\na beginning and an end. [@goody1977, p. 81: fig 2]' };
@@ -62,4 +62,34 @@ assert.deepStrictEqual([by['x-1'].title, by['x-1'].members], ['answers it', ['q-
 assert.strictEqual(by['x-2'], undefined, 'a link to an idea is folded into it');
 assert(Object.values(by).some((e) => e.type === 'connection' && !e.title && e.members.join() === 'q-1,r-1'), 'question keeps its source');
 assert(!Object.values(by).some(SB.isLegacy), 'nothing legacy is left');
+
+// Undo and redo, also after closing the browser.
+{ SB.store.ready = true; SB.db.ents.clear(); SB.boxOf = () => ({ x0: 0, y0: 0, x1: 10, y1: 10 }); SB.separate = () => 0; SB.history.begin();
+  const state = () => JSON.stringify([...SB.db.ents.values()].map(SB.canon).sort()), empty = state(), H = SB.history;
+  const a = SB.create('note', { body: 'A', x: 0, y: 0 }), b = SB.create('note', { body: 'B', x: 300, y: 0 }), c = SB.create('connection', { members: [a.id, b.id], x: 150, y: 0 }); SB.commit(); assert.strictEqual(H.undo.length, 1);
+  assert.strictEqual(H.undo[0].label, 'add 3 things'); const full = state();
+  a.body = 'A1'; SB.commit(); a.body = 'A12'; SB.commit(); assert.strictEqual(H.undo.length, 2, 'typing is one step'); assert.match(H.undo[1].label, /^edit “A/);
+  a.x = 20; SB.commit(); assert.match(H.undo[2].label, /^move/); SB.destroy(b); SB.commit(); assert.match(H.undo[3].label, /^delete “B”/); assert.deepStrictEqual(c.members, [a.id]);
+  SB.bib.put('l.bib', '@book{x1, title={X}}'); SB.commit(); assert.strictEqual(H.undo[4].label, 'change the bibliography'); const end = state();
+  const reload = () => H.begin(JSON.parse(JSON.stringify(H.saved()))); reload();
+  while (H.undo.length > 1) { assert.strictEqual(typeof SB.undo(), 'object'); reload(); } assert.strictEqual(state(), full); assert.strictEqual(SB.db.sources.size, 0); SB.undo(); assert.strictEqual(state(), empty);
+  while (H.redo.length) { SB.redo(); reload(); } assert.strictEqual(state(), end); assert.strictEqual(SB.db.sources.size, 1); }
+
+// Files written by others.
+{ const L = SB.live, disk = SB.store.disk, H = SB.history, bad = (text, re, type = 'note', name = 'n-1') => assert.throws(() => L.read(text, name, type), re);
+  bad('hello', /between two lines/); bad('---\nid: n-1\nmembers:\n  - a\n---\n', /one line/, 'hub'); bad('---\nid: n-2\n---\n', /file name/); bad('---\nid: n-1\n---\nx', /file name/, 'note', 'n-1 (1)'); bad('---\nmembers: {"a": 1}\n---\n', /members must/, 'hub'); bad('---\ntype: hub\n---\n', /type must be note/); bad('---\ntitle: x\n---\n', /needs key/, 'source'); bad('---\nx: east\n---\n', /x must be a number/);
+  assert.deepStrictEqual(L.read('---\nmembers: [a, b]\n---\n', 'x-1', 'connection').members, ['a', 'b']);
+  assert.strictEqual(L.clean(L.read('---\nsource: ong1982\nlocator: p. 3\n---\nText', 'n-1', 'note')).body, 'Text [@ong1982, p. 3]'); assert.strictEqual(L.clean(L.read('---\ntitle: 1984\n---\n', 'q-1', 'question')).title, '1984');
+  assert.deepStrictEqual(L.merge({ a: 1, b: 1, c: 1 }, { a: 2, b: 1, c: 2 }, { a: 1, b: 3, c: 3, d: 4 }), { a: 2, b: 3, c: 2, d: 4 });
+  SB.db.ents.clear(); SB.bib.texts.clear(); SB.bib.load(); const a = SB.create('note', { body: 'A', x: 0, y: 0 }); SB.history.begin(); disk.clear(); disk.set(a.id, SB.canon(a));
+  const state = () => JSON.stringify([...SB.db.ents.values()].map(SB.canon).sort()), was = state(), ai = (id, type, more, body = '') => [id, type, SB.serialize({ id, type, author: 'ai:claude', ...more, body })];
+  const take = (files, o) => L.take({ files: files.map(([id, type, text]) => ({ id, raw: L.read(text, id, type), base: disk.get(id) })), bib: [], errors: [], ...o }, () => [1000, 1000]);
+  let r = take([ai('n-b', 'note', { kind: 'fact' }, 'B'), ai('x-1', 'connection', { members: ['n-b', a.id, 'x-1', 'n-later'] })]);
+  assert.match(r.errors[0], /cannot contain itself/, 'a loop is refused'); assert.deepStrictEqual(SB.get('x-1').members, ['n-b', a.id, 'n-later']); assert.strictEqual(SB.get('n-b').x, undefined); r = take([]); assert(r.placed && SB.get('n-b').x > a.x);
+  assert.strictEqual(H.undo.length, 1, 'adding and placing are one step'); const with2 = state(); SB.undo(); assert.strictEqual(state(), was); assert(!take([]).any, 'and it is not placed again'); SB.redo(); assert.strictEqual(state(), with2);
+  assert.match(take([['n-c', 'note', '---\nid: n-c\n---\nWho?']]).errors[0], /who wrote it/); assert(!SB.get('n-c'));
+  // I change the kind while it changes the text; it forgets the place and claims my note: both edits stay, and so do place and author.
+  const base = SB.canon(a); disk.set(a.id, base); a.kind = 'quote'; SB.commit(); take([[a.id, 'note', '---\nauthor: "ai:claude"\n---\nTheirs']]);
+  assert.strictEqual(SB.get(a.id), a); assert.deepStrictEqual([a.kind, a.body, a.x, a.author], ['quote', 'Theirs', 0, 'human']);
+  take([ai('n-b', 'note', { deleted: true })]); assert(!SB.get('n-b')); SB.undo(); assert(SB.get('n-b')); take([[a.id, 'note', '---\nscrap: true\n---\nA']]); assert(SB.get(a.id), 'the old word works only on its own things'); }
 console.log('unit tests passed');

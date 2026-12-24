@@ -108,11 +108,14 @@
     return bib.parseBibtex(text);
   };
 
+  bib.texts = new Map();                                             // file name -> its text
+  bib.put = (name, text) => { bib.texts.set(name, text); bib.load(); SB.commitSoon(); };
+  bib.drop = (name) => { bib.texts.delete(name); bib.load(); SB.commitSoon(); };
   /* Rebuild SB.db.sources from every file in bibliography/. */
-  bib.load = async () => {
+  bib.load = () => {
     const sources = SB.db.sources;
     sources.clear(); bib.files = [];
-    const files = (await SB.store.readBib()).sort((a, b) => a.name.localeCompare(b.name));
+    const files = [...bib.texts].map(([name, text]) => ({ name, text })).sort((a, b) => a.name.localeCompare(b.name));
     for (const f of files) {
       let items = [];
       try { items = bib.parseFile(f.name, f.text); } catch (e) { console.warn('Could not read bibliography file', f.name, e); }
@@ -129,17 +132,15 @@
 
   bib.LOCAL = 'second-brain.json';
   /* Add sources made or pasted here; returns the citation key of the first. */
-  bib.addManual = async (items) => {
-    const files = await SB.store.readBib();
-    const cur = files.find((f) => f.name === bib.LOCAL);
-    const list = cur ? JSON.parse(cur.text) : [], taken = new Map(SB.db.sources), keys = [];
+  bib.addManual = (items) => {
+    const cur = bib.texts.get(bib.LOCAL);
+    const list = cur ? JSON.parse(cur) : [], taken = new Map(SB.db.sources), keys = [];
     for (const csl of items) {
       const key = bib.keyFor(csl, taken);
       csl['citation-key'] = key; csl.id = key; taken.set(key, csl); keys.push(key);
       list.push(csl);
     }
-    await SB.store.writeBib(bib.LOCAL, JSON.stringify(list, null, 2));
-    await bib.load();
+    bib.put(bib.LOCAL, JSON.stringify(list, null, 2));
     return keys[0];
   };
   bib.names = names;

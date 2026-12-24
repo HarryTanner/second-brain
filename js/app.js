@@ -47,6 +47,9 @@
     const f = SB.get(S.focus), key = (f ? f.id + SB.title(f) : '') + '|' + !!S.connect + (S.connect ? S.connect.ids.length : '') + '|' + S.pick;
     $('#empty').hidden = !!SB.db.ents.size || !SB.store.root;
     const ai = $('#l-ai'); ai.hidden = ![...SB.db.ents.values()].some(SB.isAI); ai.lastChild.textContent = S.showAI ? 'Written by AI' : 'AI hidden';
+    const H = SB.history, u = H.undo[H.undo.length - 1], d = H.redo[H.redo.length - 1];
+    $('#btn-undo').disabled = !u; $('#btn-undo').title = u ? 'Undo: ' + u.label + ' (Ctrl+Z)' : 'Nothing to undo';
+    $('#btn-redo').disabled = !d; $('#btn-redo').title = d ? 'Do again: ' + d.label + ' (Ctrl+Shift+Z)' : 'Nothing to do again';
     if (!force && key === crumbKey) return;
     crumbKey = key;
     fill($('#crumbs'), h('button', { onclick: () => (S.focus ? showAll() : map.fit(true)) }, 'Everything'),
@@ -63,6 +66,20 @@
   }
   function cancelModes() { S.connect = S.pick = null; refresh(); renderPanel(); }
   const toggle = (arr, id) => { const i = arr.indexOf(id); i < 0 ? arr.push(id) : arr.splice(i, 1); };
+
+  /* dir -1 undoes the last step, +1 does it again. */
+  function step(dir) {
+    if (!SB.store.ready) return;
+    if (document.activeElement) document.activeElement.blur();
+    const s = dir < 0 ? SB.undo() : SB.redo();
+    if (typeof s === 'string') return toast(s);
+    if (!s) return;
+    S.connect = S.pick = null; crumbKey = null;
+    if (S.focus && !SB.get(S.focus)) { S.focus = null; showAll(); }
+    const ids = Object.keys(s.ents).filter((id) => SB.get(id)); for (const id of ids) S.extra.add(id);
+    refresh(); renderPanel(); map.flash(ids); if (ids.length && ids.length < 6) map.show(ids[0]);
+    toast((dir < 0 ? 'Undone: ' : 'Done again: ') + s.label);
+  }
 
   /* ------------------------------------------------------------------ map events */
   function onClick(n) {
@@ -243,7 +260,11 @@
 
   /* ------------------------------------------------------------------ bibliography */
   let bibRender = null, toastTimer = 0, lastImport = '';
-  function toast(msg, go) { const t = $('#toast'); t.textContent = msg; t.onclick = () => { t.hidden = true; go && go(); }; t.style.cursor = go ? 'pointer' : ''; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 6000); }
+  /* act: true offers Undo; a function is offered under `label`. */
+  function toast(msg, act, label = 'Undo') {
+    const t = $('#toast'); t.replaceChildren(h('span', {}, msg), act ? h('button', { onclick: () => { t.hidden = true; if (act === true) step(-1); else act(); } }, label) : '');
+    t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 7000);
+  }
   async function importFiles(files) {
     const out = [];
     for (const file of files) {
@@ -252,11 +273,11 @@
         if (!n) throw new Error('no references found (export from Zotero as CSL JSON or BibTeX)');
         let name = file.name.replace(/[^\w.\- ]/g, '_');
         if (!/\.(json|bib|bibtex)$/i.test(name)) name += /^\s*[\[{]/.test(text) ? '.json' : '.bib';
-        await SB.store.writeBib(name, text);
+        SB.bib.texts.set(name, text);
         out.push(n + ' source' + (n === 1 ? '' : 's') + ' read from ' + file.name);
       } catch (err) { out.push('Could not import ' + file.name + ': ' + (err.message || err)); }
     }
-    await SB.bib.load();
+    SB.bib.load(); SB.commitSoon();
     lastImport = out.join(' · ') + '. ' + SB.db.sources.size + ' in the bibliography.';
     refresh(); renderPanel(); if (bibRender) bibRender(); else toast(lastImport);
   }
@@ -303,7 +324,7 @@
             if (k !== 'issued') csl[k] = v;
             else { const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(v); csl.issued = m ? { 'date-parts': [m.slice(1).filter(Boolean).map(Number)] } : /\d{4}/.test(v) ? { 'date-parts': [[Number(/\d{4}/.exec(v)[0])]], raw: v } : { raw: v }; }
           }
-          finish(await SB.bib.addManual([csl]));
+          finish(SB.bib.addManual([csl]));
         } catch (x) { err.hidden = false; err.textContent = String(x.message || x); }
       } },
         h('h2', {}, 'Add a source'), h('p', { class: 'muted' }, 'Filled in as in Zotero. Saved in your brain as bibliography/second-brain.json, which Zotero can import (File → Import).'),
@@ -350,8 +371,8 @@
         files.replaceChildren(...SB.bib.files.map(({ name, used, total }) => h('span', { class: 'file', title: used < total ? (total - used) + ' already in another file' : '' },
           (name === SB.bib.LOCAL ? 'Added here' : name) + ' · ' + (used < total ? used + ' of ' + total : total),
           h('button', { type: 'button', class: 'mini', title: 'Remove this file from the brain (notes that cite it are kept)', onclick: async () => {
-            if (!window.confirm('Remove ' + name + ' from this brain? Notes that cite its sources are kept, and you can import it again.')) return;
-            await SB.store.removeBib(name); await SB.bib.load(); refresh(); renderPanel(); render();
+            if (!window.confirm('Remove ' + name + ' from this brain? Notes that cite its sources are kept, and you can undo it.')) return;
+            SB.bib.drop(name); refresh(); renderPanel(); render();
           } }, '×'))));
       }
       bibRender = render; render();
@@ -379,7 +400,7 @@
 
   /* ------------------------------------------------------------------ side panel */
   const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
-  const bind = (e, key, tag, attrs) => h(tag || 'input', { ...(attrs || {}), value: e[key] || '', oninput: (ev) => { e[key] = ev.target.value; SB.touch(e); refresh(); }, onchange: () => { if (SB.separate(e.id)) refresh(); } });
+  const bind = (e, key, tag, attrs) => h(tag || 'input', { ...(attrs || {}), value: e[key] || '', oninput: (ev) => { e[key] = ev.target.value; SB.touch(e); refresh(); }, onchange: () => { SB.separate(e.id); SB.commit('make room for “' + SB.clip(SB.title(e), 40) + '”', 'edit:' + e.id + ':' + key); refresh(); } });
   const full = (e) => (e.type === 'note' ? SB.readable(e.body) : SB.title(e));
   const chip = (e) => h('button', { class: 'chip t-' + e.type, title: LABEL[e.type], onclick: () => goTo(e) }, full(e));
   const section = (title, ...kids) => h('section', {}, h('h3', {}, title), ...kids);
@@ -414,8 +435,8 @@
     hub(p, e) { p.append(field('Name', bind(e, 'title')), ...textWithCites(e, 'About', 3)); membersSection(p, e); },
     source(p, e) {
       p.append(citation(e.key));
-      const ta = h('textarea', { rows: 3, placeholder: 'One observation, quote or fact…' }), loc = h('input', { placeholder: 'p. 42 / 01:12:30' });
-      const kind = h('select', {}, ['observation', 'quote', 'fact'].map((k) => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))));
+      const ta = h('textarea', { rows: 3, placeholder: 'One observation, quote or fact…', 'data-draft': '1' }), loc = h('input', { 'data-draft': '1', placeholder: 'p. 42 / 01:12:30' });
+      const kind = h('select', { 'data-draft': '1' }, ['observation', 'quote', 'fact'].map((k) => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))));
       const list = h('section', {});
       const renderCited = () => { const cs = SB.citing(e.key); list.replaceChildren(h('h3', {}, 'Cited by · ' + cs.length), ...cs.map((c) => row(c, (SB.citesOf(c).find((x) => x.key === e.key) || {}).locator || LABEL[c.type]))); };
       const add = () => {
@@ -467,77 +488,139 @@
 
   /* ------------------------------------------------------------------ storage & start-up */
   /* Remember the place on the map in backup.json, a moment after it last changed. */
-  let viewTimer = 0;
+  let viewTimer = 0, lookTimer = 0;
+  /* What “this one” and “here” mean to an AI beside you. */
+  function noteLooking() {
+    const e = SB.get(S.sel), k = map.cam.k;
+    SB.store.writeLooking(JSON.stringify({ selected: e ? e.id : null, text: e ? SB.clip(full(e), 200) : null, focus: S.focus, middle: { x: Math.round(map.cam.x - map.padRight / 2 / k), y: Math.round(map.cam.y) } }, null, 1) + '\n');
+  }
   function noteView() {
     if (!SB.store.ready) return;
     SB.store.view = { cam: { ...map.cam }, focus: S.focus, sel: S.sel, showAI: S.showAI };
+    if (SB.live.on) { clearTimeout(lookTimer); lookTimer = setTimeout(noteLooking, 250); }
     clearTimeout(viewTimer); viewTimer = setTimeout(SB.store.backupSoon, 1000);
   }
   /* ------------------------------------------------------------------ an AI working in the same folder */
-  /* A source that is cited and in the bibliography gets its point on the map. */
-  function placeCited(ents) {
-    for (const e of ents) for (const c of SB.citesOf(e)) if (SB.db.sources.has(c.key) && !SB.sourceEnt(c.key)) S.extra.add(SB.create('source', { key: c.key, author: e.author }).id);
+  const spotNow = () => { const k = map.cam.k; return [map.cam.x - (map.padRight || 0) / 2 / k, map.cam.y]; };
+  function outside(r) {
+    const done = SB.live.take(r, spotNow);
+    if (!done.any) return;
+    for (const id of done.ids) S.extra.add(id);
+    if (S.focus && !SB.get(S.focus)) { S.focus = null; showAll(); }
+    // Redraw the panel without taking the cursor away from someone who is typing in it, or losing what is not saved yet.
+    const p = $('#panel'), at = document.activeElement, boxes = () => [...p.querySelectorAll('input,textarea,select')], was = boxes(), i = was.indexOf(at), drafts = was.map((b) => (b.dataset.draft ? b.value : null)), top = p.scrollTop;
+    const sel = i >= 0 && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
+    refresh(); renderPanel(); p.scrollTop = top;
+    const now = boxes(); drafts.forEach((v, n) => { if (v != null && now[n] && now[n].dataset.draft) now[n].value = v; });
+    if (i >= 0 && now[i]) { now[i].focus({ preventScroll: true }); if (sel) now[i].setSelectionRange(sel[0], sel[1]); }
+    const here = done.ids.filter((id) => map.byId.has(id)), last = here[here.length - 1];
+    map.flash(here);
+    if (last && !S.connect && !S.pick && i < 0 && !$('#dlg').open) map.show(last);
+    if (bibRender && done.bib) bibRender();
+    if (done.errors.length) toast(done.errors.slice(0, 3).join(' '));
+    else if (done.ids.length && !here.length) toast('Written by an AI, and hidden just now: ' + (done.label || 'a new thing') + '.', () => { S.showAI = true; refresh(); noteView(); map.show(done.ids[0]); map.flash(done.ids); }, 'Show');
+    else if (done.label) toast('From the folder — ' + done.label + '.', true);
   }
-  function onOutside(fresh, bib, scrapped) {
-    const ents = fresh.map((f) => f.ent), made = fresh.filter((f) => f.isNew).length;
-    placeCited(bib ? [...SB.db.ents.values()] : ents);
-    for (const e of ents) S.extra.add(e.id);
-    SB.ensurePlaced(...spot());
-    SB.separate();
-    SB.store.backupSoon();
-    refresh();
-    const typing = $('#panel').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    if (!typing) renderPanel();
-    if (!fresh.length && scrapped) return toast('AI: ' + scrapped + ' removed');
-    if (!fresh.length) return toast('The bibliography was updated.');
-    const who = ents.every(SB.isAI) ? 'AI' : 'From the folder', last = ents[ents.length - 1];
-    toast(who + ': ' + (made ? made + ' added' : '') + (made && made < fresh.length ? ', ' : '') + (made < fresh.length ? fresh.length - made + ' changed' : '') + ' — ' + SB.clip(SB.title(last), 60), () => goTo(last));
+
+  /* The AI is a program of its own, Claude Code or Codex, signed in to by whoever uses it. This page never sees that login:
+     it only follows the files the AI writes. */
+  function aiButton() { const b = $('#btn-ai'), on = SB.live.on; b.textContent = 'AI: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.title = on ? 'What an AI writes in your files appears here as it is written. Click to stop following.' : 'Take notes together with an AI'; }
+  const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem('second-brain-' + k); localStorage.setItem('second-brain-' + k, v); } catch (e) { /* no storage: forgotten */ } return null; };
+  function toggleAI() {
+    const on = !SB.live.on; SB.live.set(on); aiButton(); noteView();
+    if (!on) return toast('AI off: changes made to the files wait until you turn it on again. To stop the AI itself, stop it in its own window.');
+    if (keep('ai-help') === 'hide' && SB.store.ready && SB.store.kind === 'folder') toast('AI on: changes made to the files appear here at once.', aiHelp, 'How to use it'); else aiHelp();
   }
-  async function aiDialog() {
-    if (SB.store.kind !== 'folder') return SB.ui.info('Work with an AI', h('p', {}, 'This brain lives inside the browser, where no other program can reach it. Use the storage button (top right) to copy it to a folder first.'));
-    let ours;
-    try { ours = await SB.live.writeGuide(); } catch (e) { return toast('Could not write the instructions: ' + e.message); }
-    SB.store.ai = true; SB.store.backupSoon();
-    const say = (title, ...lines) => h('section', {}, h('h3', {}, title), h('ul', {}, lines.map((l) => h('li', {}, l))));
-    await SB.ui.info('Work with an AI', h('div', {},
-      h('p', {}, 'In the Code tab of Claude Desktop, choose the folder “' + SB.store.name + '”. That is all: it reads the instructions kept there (CLAUDE.md) each time, so just say what you want. Keep this page open beside it, and what it writes appears here within seconds, with a dashed ring.'),
-      !ours && h('p', { class: 'news' }, 'This folder already has a CLAUDE.md of its own, which was left alone. The AI will not know the note format until you move or rename it and open this window again.'),
-      say('Things to say', '“Make individual notes on this PDF with page numbers.” (attach it with +)', '“Make a bibliography source for Ong, Orality and Literacy.”', '“I’m reading Goody, page 81. Note: lists have edges.”',
-        '“Connect this thought with the one about forgetting, down to the south-east.” (“this” is whatever you have clicked here)', '“No, the other one.” “Scrap that.”'),
-      say('To make it smoother', 'Set Claude’s permission mode to “Accept edits”, so it does not ask before every note.', 'Keep this window in view, side by side with Claude: browsers slow down pages that are hidden or covered.', 'Press Talk to Claude to speak, if you see it beside the text box; otherwise use your computer’s dictation.', 'Standing wishes of your own go in a file called MY-INSTRUCTIONS.md in this folder.'),
-      h('p', { class: 'muted' }, 'What you say, and the PDF, go to that AI’s service. Second Brain itself sends nothing.')));
+  /* What the AI is, what it costs, and how to begin, one small step at a time. */
+  async function aiHelp() {
+    const folder = SB.store.ready && SB.store.kind === 'folder', name = folder ? '“' + SB.store.name + '”' : 'the folder with your brain', missing = [];
+    if (folder) { const root = SB.store.root; for (const f of ['AI-GUIDE.md', 'CLAUDE.md', 'AGENTS.md']) try { await root.getFileHandle(f); } catch (e) { missing.push(f); } for (const d of ['.claude', '.codex']) try { await root.getDirectoryHandle(d); } catch (e) { missing.push(d); } }
+    const say = 'Read AI-GUIDE.md in this folder, then help me with my Second Brain' + (folder ? ' “' + SB.store.name + '”' : '') + '. I am watching it in my browser, so work in small steps, one file at a time, and ask me before you settle or delete anything.';
+    const link = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t), b = (t) => h('b', {}, t), li = (...x) => h('li', {}, ...x), btn = (t, onclick, more) => h('button', { type: 'button', onclick, ...more }, t);
+    const who = {
+      claude: { name: 'Claude', plan: 'Claude plan (Pro or higher)', to: 'Anthropic', model: 'Sonnet, at low effort',
+        steps: () => [li('Install the ', link('https://code.claude.com/docs/en/desktop-quickstart', 'Claude desktop app'), ', open it and ', b('sign in with your own account'), '.'),
+          li('Click the ', b('Code'), ' tab. Choose ', b('Local'), ', then ', b('Open folder…'), ', and pick ' + name + '. If it asks whether you trust the folder, say yes.'),
+          li('Under the message box, check that it says ', b('Sonnet'), ' with ', b('Low'), ' effort. Choose ', b('Accept edits'), ', so that it need not ask you before every note.')],
+        voice: () => [li('If you see ', b('Talk to Claude'), ' in the message box, click it and speak. Click ', b('End call'), ' when you are done.'),
+          li('Using Claude Code in a terminal instead? Type ', b('/voice'), ', hold the ', b('space bar'), ' while you speak, let go, and press ', b('Enter'), '.')] },
+      chatgpt: { name: 'ChatGPT', plan: 'ChatGPT plan', to: 'OpenAI', model: 'GPT-6.1 Terra, at low effort',
+        steps: () => [li('Install the ', link('https://developers.openai.com/codex/quickstart', 'ChatGPT desktop app'), ', open it and ', b('sign in with your own account'), '.'),
+          li('Choose ', b('Codex'), ', then open the folder ' + name + '. If it asks whether you trust the folder, say yes: only then are the low-use settings read.'),
+          li('Near the message box, check that it says ', b('GPT-6.1 Terra'), ' with ', b('Low'), ' (or Light) effort. If your plan does not offer it, choose the smallest model there is.')],
+        voice: () => [li('Click the ', b('microphone'), ' at the message box, and allow it to listen if your computer asks.'), li('Speak, check the words, and send them.')] } };
+    await SB.ui.custom((finish) => {
+      const body = h('div', { class: 'aihelp' }), hide = h('input', { type: 'checkbox', checked: keep('ai-help') === 'hide', onchange: () => keep('ai-help', hide.checked ? 'hide' : 'show') });
+      const show = (id) => {
+        const w = who[id]; keep('ai-choice', id);
+        const box = h('textarea', { class: 'say', rows: 4, readOnly: true, 'data-say': '1' }); box.value = say;
+        const copy = btn('Copy the message', async () => { box.select(); try { await navigator.clipboard.writeText(say); } catch (e) { document.execCommand('copy'); } copy.textContent = 'Copied'; }, { class: 'primary' });
+        body.replaceChildren(h('div', { class: 'seg' }, ...Object.keys(who).map((k) => btn(who[k].name, () => show(k), { class: k === id ? 'on' : '' }))),
+          h('h3', {}, 'How it works'),
+          h('p', {}, 'You talk to ' + w.name + ' in its own window. It writes notes, sources and connections into your folder, and they appear on this map as it works, with a dashed ring that marks them as the AI’s. You can undo anything it does.'),
+          h('h3', {}, 'What it uses'),
+          h('p', {}, b('It uses up your own ' + w.plan + '.'), ' Every message counts, and so does every file it reads or writes, above all a long PDF. To use little, this folder sets it to ' + w.model + '. The map itself uses nothing. No API key is needed, and this page never sees your login.'),
+          h('p', { class: 'muted' }, 'What you say, and the files it reads, are sent to ' + w.to + '.'),
+          h('h3', {}, 'Step by step'),
+          h('ol', { class: 'steps' },
+            li('Keep all the app’s files together in one folder on your computer: index.html, AI-GUIDE.md and the rest. ', folder ? 'You are using ' + name + '.' : ''),
+            ...w.steps(),
+            li('Copy this message, paste it there and press ', b('Enter'), ':', box, copy),
+            li('Put the two windows side by side, and keep this one in view. Then just talk to it, for example:',
+              h('ul', {}, ...['“Make individual notes on this PDF, with page numbers.” (attach it there first)', '“Make a source for Ong, Orality and Literacy.”', '“I’m reading Goody, page 81. Note: lists have edges.”',
+                '“Connect this thought with the one about forgetting, down to the south-east.” (“this” is whatever you have clicked here)'].map((x) => h('li', {}, h('i', {}, x)))))),
+          h('h3', {}, 'Talking instead of typing'), h('ol', { class: 'steps' }, ...w.voice()),
+          h('h3', {}, 'Your own wishes'), h('p', {}, 'Write them in a file called MY-INSTRUCTIONS.md in this folder. The AI reads it each time, and updates leave it alone.'),
+          h('h3', {}, 'To stop'), h('p', {}, 'Stop ' + w.name + ' in its own window. Turning AI off here only stops this map from following it.'));
+      };
+      show(keep('ai-choice') === 'chatgpt' ? 'chatgpt' : 'claude');
+      return h('div', {}, h('h2', {}, 'Work with an AI'),
+        !folder && h('p', { class: 'warn' }, 'First open a folder on your computer (Settings → Open another folder… or Copy everything to a folder…). An AI cannot reach a brain kept inside the browser.'),
+        missing.length > 0 && h('p', { class: 'warn' }, 'Copy ' + missing.join(', ') + ' from the app into ' + name + ' first. They tell the AI how your files work and keep its use low. (Names that begin with a dot may be hidden on your computer.)'),
+        body, h('div', { class: 'row end' }, h('label', { class: 'check grow' }, hide, ' Do not show this each time'), btn('Close', () => finish(null))));
+    });
   }
 
   async function start(handle, kind) {
-    clearTimeout(viewTimer); SB.store.ready = false;
-    SB.store.open(handle, kind);
-    SB.store.remember({ kind, handle: kind === 'folder' ? handle : null });
-    SB.db.ents.clear();
-    const loaded = await SB.store.loadAll(), legacy = loaded.some(SB.isLegacy);
-    for (const e of legacy ? SB.migrate(loaded) : loaded) SB.db.ents.set(e.id, e);
-    if (legacy) {   // a brain from the first version: rewrite it in the flat format
-      const now = ['sources', 'notes', 'questions', 'connections', 'hubs'];
-      for (const e of loaded) if (!now.includes(e._dir) || !SB.db.ents.has(e.id)) SB.store.removeLegacy(e._dir, e.id);
-      for (const e of SB.db.ents.values()) SB.store.queueSave(e);
-    }
-    const backup = await SB.store.readBackup();
-    const restored = backup ? await SB.store.restore(backup) : 0;   // files deleted, or a newer backup copied in
-    for (const e of [...SB.db.ents.values()]) if (e.scrap && SB.isAI(e)) SB.destroy(e);   // an AI took back its own note
-    await SB.store.bibChanged();
-    await SB.bib.load();
-    placeCited([...SB.db.ents.values()]);
-    SB.ensurePlaced();
-    SB.separate();
+    const backup = await SB.store.readBackup(handle), foreign = SB.store.foreign(backup);   // before anything is written there
+    if (foreign) return toast('That folder was not opened, so nothing in it is overwritten. ' + foreign + ' Choose another folder.');
+    if (SB.store.ready) await SB.store.flush();
+    clearTimeout(viewTimer); clearTimeout(lookTimer); SB.store.ready = false;
+    SB.store.open(handle, kind); SB.store.remember({ kind, handle: kind === 'folder' ? handle : null });
+    SB.live.reset(); SB.db.ents = new Map(); SB.bib.texts = new Map();
+    const old = await SB.store.isLegacy(), loaded = old ? await SB.store.loadLegacy() : null, read = await SB.store.pull();
+    const dead = read.files.filter((f) => f.raw.deleted === true), kept = (backup && !backup.damaged && backup.entities) || [], put = (e) => SB.db.ents.set(e.id, e);
+    if (old) SB.migrate(loaded).forEach(put);                                 // a brain from the first version: rewritten in the flat format below
+    else for (const f of read.files) if (f.raw.deleted !== true) put(SB.live.clean({ ...f.raw }));
+    for (const f of read.bib) SB.bib.texts.set(f.name, f.text);
+    const took = backup ? SB.store.restore(backup) : { ents: [], bib: [] };   // files deleted, or a newer backup copied in
+    for (const f of dead) if (!SB.get(f.id) && f.raw.author) put(SB.live.clean({ ...f.raw }));
+    // The history belongs to what the backup holds. What the files say beyond that was done elsewhere, and becomes one more step.
+    const ents = SB.db.ents, texts = SB.bib.texts, before = new Map(kept.filter((e) => e && ents.has(e.id)).map((e) => [e.id, e]));
+    const news = before.size > 0 && !old && (read.files.some((f) => !before.has(f.id) || (SB.canon(before.get(f.id)) !== SB.canon(f.raw) && !took.ents.includes(before.get(f.id)))) || dead.length > 0);
+    if (before.size) { SB.db.ents = before; SB.bib.texts = new Map((backup.bibliography || []).map((f) => [f.name, f.text])); }
+    SB.history.begin(backup && backup.history);
+    SB.db.ents = ents; SB.bib.texts = texts; SB.bib.load();
+    // A file with a mistake in it stays as it is, for whoever made the mistake to correct; the map shows what the backup has.
+    const fine = (dir, name, base) => !read.bad.has(dir + '/' + name) || (base(), false), DIR = { source: 'sources', note: 'notes', question: 'questions', connection: 'connections', hub: 'hubs' };
+    for (const e of old ? ents.values() : took.ents) if (fine(DIR[e.type], e.id + '.md', () => SB.store.disk.set(e.id, SB.canon(e)))) SB.store.queueSave(e);
+    for (const f of took.bib) if (fine('bibliography', f.name, () => SB.store.diskBib.set(f.name, f.text))) SB.store.queueBib(f.name, f.text);
+    for (const f of dead) { const e = SB.get(f.id); if (e) SB.destroy(e); SB.store.remove(f.raw); }
+    const wrong = [...read.errors, ...SB.live.tidy(new Set(news ? read.files.map((f) => f.id) : []))];
+    SB.live.placeCited([...SB.db.ents.values()]);
     const view = (SB.store.view = (backup && backup.view) || null);
-    SB.store.ai = !!(backup && backup.ai);
-    if (SB.store.ai && kind === 'folder') await SB.live.writeGuide().catch((e) => console.warn(e));
+    SB.live.placeAll([...SB.db.ents.keys()], view && view.cam && isFinite(view.cam.x + view.cam.y) ? [view.cam.x, view.cam.y] : [0, 0]);
+    SB.separate();
+    SB.commit(news ? 'changes made to the files while this page was closed' : 'make room on the map', null, true);
     SB.store.ready = true;
-    SB.live.watch();
     await SB.store.flush();                                          // also (re)builds backup.json if it was missing
+    if (old) { const now = Object.values(DIR); for (const e of loaded) if (!now.includes(e._dir) || !SB.db.ents.has(e.id)) SB.store.removeLegacy(e._dir, e.id); }
     if (backup && backup.damaged) toast('backup.json could not be read. It was kept as backup-damaged.json and a new one was built from your files.');
-    if (restored) toast('Restored ' + restored + ' item' + (restored === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '.');
+    else if (wrong.length) toast(wrong.slice(0, 3).join(' '));
+    else if (took.ents.length + took.bib.length) toast('Restored ' + (took.ents.length + took.bib.length) + ' item' + (took.ents.length + took.bib.length === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '.');
+    else if (news) toast('Files were changed while this page was closed. Those changes are on the map now.', true);
     $('#welcome').hidden = true;
-    $('#btn-store').textContent = SB.store.name;
+    $('#btn-store').title = 'Settings, backups and updates. Kept in: ' + SB.store.name;
     S.cams = {}; S.routed = false; S.sel = null; S.showAI = true;
     if (view) {   // carry on where you left off
       const f = SB.get(view.focus) ? view.focus : null;
@@ -545,23 +628,25 @@
       if (view.cam && view.cam.k > 0 && isFinite(view.cam.x + view.cam.y + view.cam.k)) S.cams[f || 'universe'] = view.cam;
       history.replaceState(null, '', f ? '#/f/' + f : '#/');
     }
-    route();
+    route(); SB.live.kick();
   }
-  const openFolder = async () => { try { await start(await SB.store.pickFolder(), 'folder'); } catch (e) { if (e.name !== 'AbortError') alert('Could not open that folder: ' + e.message); } };
+  const openFolder = async () => { try { await start(await SB.store.pickFolder(), 'folder'); } catch (e) { if (e.name !== 'AbortError') toast('Could not open that folder: ' + e.message); } };
   const openBrowser = async () => start(await SB.store.browserRoot(), 'browser');
-  async function storageMenu() {
-    const r = await SB.ui.pick('Where this brain lives: ' + SB.store.name, [], { empty: SB.store.kind === 'browser'
-      ? 'Stored privately inside this browser. Copy it to a folder to get the Markdown files.' : 'Every source, note, question, connection and hub is a Markdown file in this folder. Back it up or sync it like any other folder.',
-      actions: [SB.store.canPickFolder() && ['Open another folder…', 'folder'], SB.store.kind !== 'browser' && ['Use browser storage', 'browser'], SB.store.canPickFolder() && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload']].filter(Boolean),
-      message: 'A complete copy is kept in ' + SB.store.BACKUP + (SB.store.kind === 'browser' ? ' inside this storage; download it to keep it safe.' : ' in this folder and rewritten after every change. If the other files go missing, they are rebuilt from it the next time you open the folder.') });
+  async function settings() {
+    const browser = SB.store.kind === 'browser', folder = SB.store.canPickFolder();
+    const r = await SB.ui.pick('Settings', [], { empty: 'Kept in: ' + SB.store.name + '. ' + (browser
+      ? 'Stored privately inside this browser. Copy it to a folder to get the Markdown files.' : 'Every source, note, question, connection and hub is a Markdown file in this folder. Changes made to the files by another program, such as an AI, appear here by themselves while the AI button is on.'),
+      actions: [folder && ['Open another folder…', 'folder'], !browser && ['Use browser storage', 'browser'], folder && ['Copy everything to a folder…', 'copy'], ['Download a backup', 'download'], ['Restore from a backup file…', 'restore'], ['Reload from disk', 'reload'], ['Check for an update', 'update']].filter(Boolean),
+      message: 'A complete copy is kept in ' + SB.store.BACKUP + (browser ? ' inside this storage; download it to keep it safe.' : ' in this folder and rewritten after every change. If the other files go missing, they are rebuilt from it the next time you open the folder.') });
     if (!r || !r.action) return;
     await SB.store.flush();
+    if (r.action === 'update') return SB.update.check(true);
     if (r.action === 'folder') openFolder();
     if (r.action === 'browser') openBrowser();
     if (r.action === 'reload') start(SB.store.root, SB.store.kind);
-    if (r.action === 'download') { const a = h('a', { href: URL.createObjectURL(new Blob([await SB.store.snapshot()], { type: 'application/json' })), download: SB.store.BACKUP }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    if (r.action === 'download') { const a = h('a', { href: URL.createObjectURL(new Blob([SB.store.snapshot()], { type: 'application/json' })), download: SB.store.BACKUP }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
     if (r.action === 'restore') $('#backupfile').click();
-    if (r.action === 'copy') { try { const t = await SB.store.pickFolder(); await SB.store.copyTo(t); if (await SB.ui.confirm('Copied', 'Work from “' + t.name + '” from now on?', 'Switch to it')) start(t, 'folder'); } catch (e) { if (e.name !== 'AbortError') alert(e.message); } }
+    if (r.action === 'copy') { try { const t = await SB.store.pickFolder(); await SB.store.copyTo(t); if (await SB.ui.confirm('Copied', 'Work from “' + t.name + '” from now on?', 'Switch to it')) start(t, 'folder'); } catch (e) { if (e.name !== 'AbortError') toast(e.message); } }
   }
 
   async function boot() {
@@ -570,10 +655,12 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden && SB.store.ready) { noteView(); clearTimeout(viewTimer); SB.store.flush(); } });
     SB.store.onStatus = (s) => { const el = $('#status'); el.textContent = { saving: 'Saving…', saved: 'Saved', error: 'Could not save' }[s]; el.className = s; };
     window.addEventListener('hashchange', route);
-    window.addEventListener('beforeunload', () => SB.store.flush());
+    window.addEventListener('beforeunload', (e) => { if (SB.store.ready && (SB.store.dirty.size || SB.store.bib.size)) { SB.store.flush(); e.preventDefault(); } });
     $('#search').addEventListener('input', search);
     $('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('#results .item'); b && b.click(); } if (e.key === 'Escape') { e.target.value = ''; search(); e.target.blur(); } });
-    $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = storageMenu; $('#btn-ai').onclick = aiDialog; SB.live.onChange = onOutside;
+    $('#btn-bib').onclick = bibliography; $('#btn-store').onclick = settings; $('#btn-ai').onclick = toggleAI; $('#btn-undo').onclick = () => step(-1); $('#btn-redo').onclick = () => step(1);
+    SB.store.onOutside = outside; SB.live.start(); aiButton(); SB.update.start();
+    SB.history.onChange = () => { if (SB.store.ready) chrome(); };
     $('#z-in').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1.35); $('#z-out').onclick = () => map.zoomAt(map.w / 2, map.h / 2, 1 / 1.35); $('#z-fit').onclick = () => map.fit(true);
     $('#l-ai').onclick = () => { S.showAI = !S.showAI; refresh(); noteView(); };
     $('#file').onchange = (ev) => { const f = [...ev.target.files]; ev.target.value = ''; if (f.length) importFiles(f); };
@@ -582,22 +669,23 @@
       if (!f) return;
       try {
         const b = JSON.parse(await f.text());
-        if (!b || !Array.isArray(b.entities)) throw new Error('not a Second Brain backup');
-        const n = await SB.store.restore(b);
-        await SB.bib.load(); SB.ensurePlaced(); await SB.store.flush(); refresh(); renderPanel();
-        toast(n ? 'Restored ' + n + ' item' + (n === 1 ? '' : 's') + ' from ' + f.name + '.' : 'Nothing to restore: this brain already has everything in ' + f.name + '.');
+        if (SB.store.foreign(b) || !b || !Array.isArray(b.entities)) throw new Error(SB.store.foreign(b) || 'not a Second Brain backup');
+        const took = SB.store.restore(b), n = took.ents.length + took.bib.length;
+        SB.bib.load(); SB.ensurePlaced(); SB.commit('restore ' + f.name); refresh(); renderPanel();
+        toast(n ? 'Restored ' + n + ' item' + (n === 1 ? '' : 's') + ' from ' + f.name + '.' : 'Nothing to restore: this brain already has everything in ' + f.name + '.', n > 0);
       } catch (err) { toast('Could not read ' + f.name + ': ' + (err.message || err)); }
     };
     document.addEventListener('dragover', (e) => e.preventDefault());
     document.addEventListener('drop', (e) => { e.preventDefault(); if (SB.store.root && e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]); });
     document.addEventListener('click', () => { const m = $('#addmenu'); if (m) m.hidden = true; });
     $('#e-note').onclick = () => addNote(); $('#e-question').onclick = () => addQuestion(); $('#e-source').onclick = () => addSource();
-    $('#e-example').onclick = async () => { await SB.loadExample(); S.routed = false; route(); };
+    $('#e-example').onclick = () => { SB.loadExample(); S.routed = false; route(); };
     $('#w-folder').onclick = openFolder; $('#w-browser').onclick = openBrowser;
     document.addEventListener('keydown', (e) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || $('#dlg').open;
       if (e.key === 'Escape' && !$('#dlg').open) { if (S.connect || S.pick) cancelModes(); else if (!typing) select(null); else document.activeElement.blur(); }
-      if (typing || e.ctrlKey || e.metaKey) return;
+      if (typing) return;
+      if (e.ctrlKey || e.metaKey) { const k = e.key.toLowerCase(); if (k === 'z' || k === 'y') { e.preventDefault(); step(k === 'y' || e.shiftKey ? 1 : -1); } return; }
       if (e.key === 'Enter' && S.connect && S.connect.ids.length > 1) finishConnect();
       if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
       const add = SB.store.root && ADD.find((a) => a[2] && a[2].toLowerCase() === e.key.toLowerCase());
@@ -618,6 +706,6 @@
       b.onclick = async () => { try { if ((await last.handle.requestPermission({ mode: 'readwrite' })) === 'granted') await start(last.handle, 'folder'); } catch (e) { toast('That folder could not be opened (moved or renamed?). Choose it again below.'); } };
     }
   }
-  SB.app = { refresh, renderPanel, goTo, focusOn };
+  SB.app = { toast, refresh, renderPanel, goTo, focusOn };
   window.addEventListener('DOMContentLoaded', boot);
 })(window.SB);

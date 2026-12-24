@@ -13,10 +13,10 @@
   SB.create = (type, props) => {
     const ent = { id: SB.uid(type), type, author: 'human', created: new Date().toISOString(), ...props };
     db.ents.set(ent.id, ent);
-    SB.store.queueSave(ent);
+    SB.commitSoon();
     return ent;
   };
-  SB.touch = (ent) => { ent.modified = new Date().toISOString(); SB.store.queueSave(ent); };
+  SB.touch = () => SB.commitSoon();                       // history.js stamps, saves and remembers whatever changed
 
   SB.sourceEnt = (key) => SB.all('source').find((s) => s.key === key);
   SB.connsOf = (id) => SB.all('connection').filter((c) => (c.members || []).includes(id));
@@ -77,7 +77,7 @@
   SB.destroy = (ent) => {
     for (const g of [...SB.connsOf(ent.id), ...SB.hubsOf(ent.id)]) { g.members = g.members.filter((i) => i !== ent.id); SB.touch(g); }
     db.ents.delete(ent.id);
-    SB.store.remove(ent);
+    SB.commitSoon();
   };
 
   /* ---- conversion of brains written by the first version (cities, ideas, research, lists) ---- */
