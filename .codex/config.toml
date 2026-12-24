@@ -1,0 +1,4 @@
+# Low use of your ChatGPT plan. For less still: model = "gpt-6-luna"
+model = "gpt-6.1-terra"
+model_reasoning_effort = "low"
+model_verbosity = "low"

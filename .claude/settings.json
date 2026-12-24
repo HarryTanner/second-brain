@@ -1,0 +1,8 @@
+{
+  "model": "sonnet",
+  "effortLevel": "low",
+  "permissions": {
+    "allow": ["Edit(./sources/**)", "Edit(./notes/**)", "Edit(./questions/**)", "Edit(./connections/**)", "Edit(./hubs/**)", "Edit(./bibliography/**)"],
+    "deny": ["Read(./backup*.json)", "Edit(./backup*.json)"]
+  }
+}

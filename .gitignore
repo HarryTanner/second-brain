@@ -8,5 +8,20 @@ node_modules/
 /connections/
 /hubs/
 /bibliography/
-/CLAUDE.md
+/cities/
+/nodes/
+/research/
+/lists/
+/looking-at.json
 /MY-INSTRUCTIONS.md
+/.update-*
+# keys and logins: never commit them
+.env*
+*.key
+*.pem
+*credentials*
+auth.json
+/.claude/*
+!/.claude/settings.json
+/.codex/*
+!/.codex/config.toml

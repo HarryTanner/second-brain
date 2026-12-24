@@ -1,0 +1,2 @@
+When asked to take notes or work in this Second Brain, read AI-GUIDE.md first and follow it: only files in `sources/`, `notes/`, `questions/`, `connections/`, `hubs/` and `bibliography/` are yours to edit.
+When asked to change the app itself, read README.md and docs/FORMAT.md, run the tests, and raise the number in js/version.js, or nobody is told of the update. Never put an API key or login in any file.
