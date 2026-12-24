@@ -28,6 +28,21 @@
       nodes.push({ id: l.id, x: l.x, y: l.y, r: 7, shape: 'list', label: l.title, color: SB.listColor(l), minK: 0.5, dim: true, ai: SB.isAI(l), ent: l, tip: l.body });
       seen.add(l.id);
     }
+    // Free-standing notes and sources: anything given a place on the main map.
+    for (const n of SB.all('note')) {
+      if (!show(n) || n.x == null) continue;
+      nodes.push({ id: n.id, x: n.x, y: n.y, r: 5.5, shape: 'note', label: n.body, max: 40, minK: 0.55, dim: true, hollow: n.kind === 'quote', color: KIND_COLOR[n.kind] || KIND_COLOR.observation, ai: SB.isAI(n), ent: n,
+        tip: n.body + (n.source ? '\n' + SB.citeMark(n.source, n.locator) : '') });
+      seen.add(n.id);
+    }
+    for (const r of SB.all('research')) {
+      if (!show(r) || r.x == null) continue;
+      nodes.push({ id: r.id, x: r.x, y: r.y, r: 8, shape: 'research', label: SB.title(r), minK: 0.5, dim: true, ai: SB.isAI(r), ent: r });
+      seen.add(r.id);
+      for (const id of r.questions || []) if (seen.has(id)) edges.push({ a: r.id, b: id, color: 'rgba(207,214,224,.55)', width: 2 });
+    }
+    for (const n of SB.all('note')) if (seen.has(n.id) && seen.has(n.research)) edges.push({ a: n.research, b: n.id, color: '#aab6c8', width: 2.5 });
+    for (const l of SB.all('list')) if (seen.has(l.id)) for (const id of l.items || []) if (seen.has(id) && SB.get(id).type === 'note') edges.push({ a: l.id, b: id, color: SB.listColor(l), width: 2, glow: true });
     const linked = new Set();
     for (const c of SB.all('connection')) {
       if (!seen.has(c.from) || !seen.has(c.to) || !show(c)) continue;
@@ -71,7 +86,11 @@
     const left = col(0, Math.max(1, m.research.length), 340) - 340;
     let loose = 0;
     for (const n of m.notes) if (!pos.has(n.id)) put(n.id, left, 180 + 80 * loose++);
-    m.exits.forEach((e, i) => put(e.id, col(i, m.exits.length, 360) - 640, -60 - (i % 2) * 80));
+    let far = 0;
+    for (const e of m.exits) {
+      const src = pos.get(m.via.get(e.id));   // a question that springs from a note sits beside that note
+      if (src) put(e.id, src.x - 80, src.y + 40); else { put(e.id, col(0, 1, 0) - 640 - Math.floor(far / 2) * 360, -60 - (far % 2) * 80); far++; }
+    }
 
     const nodes = [], edges = [], vis = new Set();
     const city = SB.get(q.city), color = SB.cityColor(city);
@@ -107,6 +126,7 @@
       const o = c.from === q.id ? SB.get(c.to) : c.to === q.id ? SB.get(c.from) : null;
       if (o && o.type === 'list') edges.push({ a: q.id, b: o.id, color: SB.listColor(o), width: 2, label: c.body });
       else if (o && SB.isNode(o)) edges.push({ a: q.id, b: o.id, color: SB.SILVER, width: 3.5, label: c.body });
+      else if (SB.isNode(SB.get(c.from)) || SB.isNode(SB.get(c.to))) edges.push({ a: c.from, b: c.to, color: 'rgba(238,242,247,.8)', width: 2, label: c.body });  // a new line of inquiry
       else edges.push({ a: c.from, b: c.to, color: 'rgba(207,214,224,.6)', width: 1.25, dash: [2, 5], label: c.body });
     }
     return { nodes, edges, glows };

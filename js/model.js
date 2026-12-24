@@ -36,7 +36,7 @@
 
   /* What you see when you open a Question or Idea. */
   SB.membersOf = (q) => {
-    const m = { research: [], lists: [], notes: [], exits: [], direct: new Set(), ids: new Set([q.id]) };
+    const m = { research: [], lists: [], notes: [], exits: [], direct: new Set(), via: new Map(), ids: new Set([q.id]) };
     const add = (arr, e) => { if (e && !m.ids.has(e.id)) { m.ids.add(e.id); arr.push(e); } };
     for (const r of SB.all('research')) if ((r.questions || []).includes(q.id)) { add(m.research, r); SB.notesOf(r).forEach((n) => add(m.notes, n)); }
     const addList = (l) => {
@@ -51,11 +51,19 @@
       if (o.type === 'list') addList(o);
       else if (o.type === 'note') add(m.notes, o);
       else if (SB.isNode(o)) add(m.exits, o);
+      else if (o.type === 'research') { add(m.research, o); SB.notesOf(o).forEach((n) => add(m.notes, n)); }
+    }
+    // Questions and Ideas that spring from something here (a note, a list, a source) are ways out too.
+    for (const e of [...m.notes, ...m.lists, ...m.research]) for (const c of SB.connsOf(e.id)) {
+      const o = SB.other(c, e.id);
+      if (!o || m.ids.has(o.id)) continue;
+      if (SB.isNode(o)) { m.via.set(o.id, e.id); add(m.exits, o); }
+      else if (e.type !== 'research' && o.type === 'research') { add(m.research, o); SB.notesOf(o).forEach((n) => add(m.notes, n)); }
     }
     return m;
   };
   /* Questions and Ideas in which an entity appears. */
-  SB.homesOf = (id) => [...SB.all('question'), ...SB.all('idea')].filter((q) => q.id !== id && SB.membersOf(q).ids.has(id));
+  SB.homesOf = (id) => [...SB.all('question'), ...SB.all('idea')].filter((q) => q.id !== id && SB.membersOf(q).ids.has(id) && !SB.membersOf(q).exits.some((x) => x.id === id));
   SB.listsWith = (id) => SB.all('list').filter((l) => (l.items || []).includes(id));
 
   /* Delete with clean-up of everything that pointed at the entity. */

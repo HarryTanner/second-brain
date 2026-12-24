@@ -61,6 +61,7 @@
     return out;
   };
   st.writeBib = (name, text) => write('bibliography', name, text);
+  st.removeBib = async (name) => (await sub('bibliography')).removeEntry(name);
 
   /* Copy the whole brain into another folder (e.g. out of browser storage). */
   st.copyTo = async (target, from = st.root) => {

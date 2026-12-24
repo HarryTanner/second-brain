@@ -20,26 +20,33 @@ browser's private storage (and copy it out to a folder later from Chrome/Edge).
 
 ## The pieces
 
+There is no hierarchy. Anything can be added at any time, from anywhere, and nothing has to
+belong to anything else: **+ Add** (or the keys `N` `Q` `I` `R` `L`) is the same on every screen,
+and every panel has **Follow on from this** buttons that create the next thing already linked.
+
 | Thing | What it is |
 |---|---|
-| **City** | A territory of thought. Create as many as you like; drag its name to move it. |
-| **Question / Idea** | A station in a City. Click it to open it, like a link. |
-| **Research** | One source from your bibliography that you are reading for a Question or Idea. |
-| **Note** | One observation, quote or fact, with its citation and page. Notes with no source are your own observations. |
+| **Note** | One observation, quote or fact. It can stand entirely alone on the main map, cite a source, sit in any number of Lists, and be connected to anything. |
+| **Question / Idea** | A station on the map. Click it to open it, like a link. Raise a new Question from any note, list, source or other Question: it is linked to where it came from and shows as a new line leaving that point. |
+| **Research** | One source from your bibliography that you are reading. It can be read for several Questions, or for none yet. |
 | **Babylonian List** | An ordered list of notes (no limit) with a description of what connects them. Lists can contain lists. |
+| **City** | An optional territory of thought. Things can be moved into or out of a City at any time; deleting a City keeps everything that was in it. |
 | **Connection** | A line between any two things, with a sentence saying why. Works across Cities. |
 
 On the map: scroll to zoom, drag to pan, drag a point to move it, `+ − 0` to zoom and fit,
 `/` to search, `C` to connect two points, `Esc` to cancel. Questions that share notes are
-joined by a faint dotted thread even if you never linked them.
+joined by a faint dotted thread even if you never linked them. Notes and sources made inside a
+Question stay inside it unless you choose **Put on the main map**.
 
 ## Zotero
 
 Zotero stays the one true bibliography; Second Brain reads its export.
 
 1. In Zotero: **File → Export Library…** (or right-click a collection → Export). Format **CSL JSON**, **BibTeX**, or **Better BibTeX**.
-2. In Second Brain: **Bibliography → Import Zotero export…**. The file is copied into `bibliography/` in your brain folder.
-3. To refresh, export again over the same file name and import (or just replace the file and reload).
+2. In Second Brain: **Bibliography → Import Zotero export…**, or drop the file anywhere on the window. It is copied into `bibliography/` in your brain folder.
+3. To refresh, export again and import: a file with the same name replaces the old one, and a source already present from another file is not added twice.
+
+The Bibliography window searches by author, title, year or citation key, shows how many notes cite each source, and lets you start reading any source straight from the list.
 
 Tip: with the [Better BibTeX](https://retorque.re/zotero-better-bibtex/) plug-in, export with
 *Keep updated* straight into `your-brain/bibliography/`. Zotero then rewrites the file whenever

@@ -9,7 +9,7 @@ Common fields: `id`, `type`, `author` (`human`, or `ai` / `ai:<name>`), optional
 | type | folder | fields | body |
 |---|---|---|---|
 | `city` | `cities/` | `title`, `x`, `y`, `hue` (0–7) | what it is about |
-| `question`, `idea` | `nodes/` | `title`, `city`, `x`, `y`, `layout` (positions inside it: `{id: [x, y]}`) | thinking so far |
+| `question`, `idea` | `nodes/` | `title`, `city` (optional), `x`, `y`, `layout` (positions inside it: `{id: [x, y]}`) | thinking so far |
 | `research` | `research/` | `source` (citation key), `questions` (ids it is read for) | remarks on the source |
 | `note` | `notes/` | `kind` (`observation`, `quote`, `fact`), `source`, `locator`, `research` | the observation; a final `[@key, locator]` line is written for readability and ignored on load |
 | `list` | `lists/` | `title`, `items` (ordered ids of notes and lists), `city`, `x`, `y`, `hue` | what connects the items |
@@ -20,7 +20,9 @@ What appears inside a Question or Idea is derived, not stored:
 - every Research whose `questions` includes it, with that Research's notes;
 - every List connected to it, with the List's items, recursively;
 - every Note connected to it directly;
-- every other Question or Idea connected to it (shown as a way out).
+- every other Question or Idea connected to it, or to anything above (shown as a way out).
+
+`x`, `y` on a note or research file place it on the main map as a free-standing point; `city` is optional everywhere.
 
 `bibliography/` holds any number of `.json` (CSL JSON) and `.bib` (BibTeX) files. The citation key
 is `citation-key` when present (Better BibTeX), else a plain-string `id`, else author + year +

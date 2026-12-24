@@ -23,6 +23,7 @@
 <div id="hint" hidden></div>
 <aside id="panel" hidden></aside>
 <div id="tip" hidden></div>
+<div id="toast" hidden></div>
 
 <div id="zoom"><button id="z-in" title="Zoom in (+)">+</button><button id="z-out" title="Zoom out (−)">−</button><button id="z-fit" title="See everything (0)">⌂</button></div>
 <div id="legend">
@@ -32,8 +33,9 @@
 
 <section id="empty" class="card" hidden>
   <h1>An empty sky</h1>
-  <p>Found your first City — a territory of thought — then add Questions and Ideas to it.</p>
-  <div class="row"><button id="e-city" class="primary">Found a City</button><button id="e-example">Load a small example</button></div>
+  <p>Start anywhere: a note, a question, a City. Nothing has to belong to anything else.</p>
+  <div class="row"><button id="e-note" class="primary">Write a Note</button><button id="e-question">Ask a Question</button><button id="e-city">Found a City</button></div>
+  <div class="row" style="margin-top:10px"><button id="e-example" class="ghost">Load a small example</button></div>
 </section>
 
 <section id="welcome" class="card">
@@ -48,7 +50,7 @@
 </section>
 
 <dialog id="dlg"></dialog>
-<input id="file" type="file" accept=".json,.bib,.bibtex" hidden>
+<input id="file" type="file" accept=".json,.bib,.bibtex,.txt" multiple hidden>
 
 <script src="js/util.js"></script>
 <script src="js/biblio.js"></script>

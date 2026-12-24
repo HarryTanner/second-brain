@@ -1,6 +1,6 @@
 /* Second Brain — bibliography: reads Zotero exports (CSL JSON, BibTeX / Better BibTeX). */
 (function (SB) {
-  const bib = (SB.bib = {});
+  const bib = (SB.bib = { files: [] });
   const TYPES = { article: 'article-journal', book: 'book', incollection: 'chapter', inbook: 'chapter', inproceedings: 'paper-conference',
     conference: 'paper-conference', phdthesis: 'thesis', mastersthesis: 'thesis', thesis: 'thesis', techreport: 'report', report: 'report',
     online: 'webpage', misc: 'document', unpublished: 'manuscript', movie: 'motion_picture', video: 'motion_picture' };
@@ -102,23 +102,25 @@
   };
 
   bib.parseFile = (name, text) => {
-    if (/\.json$/i.test(name)) { const j = JSON.parse(text); return Array.isArray(j) ? j : j.items || []; }
+    if (/\.json$/i.test(name) || (!/\.bib(tex)?$/i.test(name) && /^\s*[\[{]/.test(text))) { const j = JSON.parse(text.replace(/^\uFEFF/, '')); return (Array.isArray(j) ? j : j.items || []).filter((x) => x && typeof x === 'object'); }
     return bib.parseBibtex(text);
   };
 
   /* Rebuild SB.db.sources from every file in bibliography/. */
   bib.load = async () => {
     const sources = SB.db.sources;
-    sources.clear();
+    sources.clear(); bib.files = [];
     const files = (await SB.store.readBib()).sort((a, b) => a.name.localeCompare(b.name));
     for (const f of files) {
       let items = [];
       try { items = bib.parseFile(f.name, f.text); } catch (e) { console.warn('Could not read bibliography file', f.name, e); }
+      const rec = { name: f.name, total: items.length, used: 0 }; bib.files.push(rec);
       for (const s of items) {
-        const key = s['citation-key'] && sources.has(s['citation-key']) ? null : bib.keyFor(s, sources);
-        if (!key) continue; // same citation key already loaded from another file
+        const base = bib.keyFor(s), prev = sources.get(base);
+        if (prev && (s['citation-key'] || prev.title === s.title)) continue; // the same source, already loaded from another file
+        const key = prev ? bib.keyFor(s, sources) : base;
         s._key = key; s._file = f.name;
-        sources.set(key, s);
+        sources.set(key, s); rec.used++;
       }
     }
   };

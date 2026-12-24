@@ -49,6 +49,9 @@
     if (items.length > 6) input.focus();
   });
 
+  /* build(finish) returns the dialog's content; resolves with whatever finish() is given. */
+  ui.custom = (build) => new Promise((res) => { const finish = once(res); open(build(finish), finish); });
+
   ui.info = (title, content) => new Promise((res) => {
     const finish = once(res);
     open(h('div', {}, h('h2', {}, title), content, h('div', { class: 'row end' }, h('button', { type: 'button', class: 'primary', onclick: () => finish(true) }, 'Close'))), finish);
