@@ -73,6 +73,14 @@ const bridge = () => {
   await page.waitForTimeout(2600);
   assert.deepStrictEqual(await page.evaluate(() => [SB.get('n-half').body, document.querySelector('#panel textarea').value]), ['My own edit.', 'My own edit.']);
   assert(ops.read(['notes', 'n-half.md']).includes('My own edit.'));
+  // How long from a file landing on disk to its point on the map (here without Chrome's own notification: the slow way).
+  const waits = [];
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(150 * i); const t = Date.now();
+    put('notes/n-t' + i + '.md', '---\nid: n-t' + i + '\ntype: note\nauthor: "ai:claude"\n---\n\nTimed ' + i + '\n');
+    await page.waitForFunction((k) => SB.map.byId.has(k), 'n-t' + i); waits.push(Date.now() - t);
+  }
+  console.log('ms to appear, polling:', waits.join(' ')); assert(Math.max(...waits) < 2500);
   // A source on its own; a second file for a source already on the map is dropped; compass directions in the guide match the map.
   put('bibliography/yates1966memory.json', JSON.stringify([{ id: 'yates1966memory', 'citation-key': 'yates1966memory', type: 'book', title: 'The Art of Memory', author: [{ family: 'Yates', given: 'Frances A.' }], issued: { 'date-parts': [[1966]] } }]));
   for (const k of ['yates1966memory', 'ong1982orality']) put('sources/s-' + k + '.md', '---\nid: s-' + k + '\ntype: source\nauthor: "ai:claude"\nkey: ' + k + '\n---\n');

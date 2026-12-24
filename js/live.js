@@ -37,8 +37,23 @@
     if (fresh.length || scrapped || bib) live.onChange(fresh, bib, scrapped);
   };
   live.check = () => (st.chain = st.chain.then(sweep).catch((e) => console.warn('Could not look for new files', e)));
-  let waiting = false;
-  setInterval(() => { if (waiting || !st.ready) return; waiting = true; live.check().finally(() => { waiting = false; }); }, 2000);
+  /* Chrome tells us the moment a file changes, where it can (FileSystemObserver); looking for ourselves is the safety net,
+     about once a second, and less often if the brain is so large that looking takes a while. */
+  let observer = null, soon = 0;
+  live.watch = async () => {
+    if (observer) observer.disconnect();
+    observer = null;
+    if (!window.FileSystemObserver) return;
+    const o = new FileSystemObserver(() => { clearTimeout(soon); soon = setTimeout(live.check, 60); });
+    try { await o.observe(st.root, { recursive: true }); observer = o; } catch (e) { /* not possible for this folder */ }
+  };
+  live.instant = () => !!observer;
+  const look = async () => {
+    const t = performance.now();
+    if (st.ready) await live.check();
+    setTimeout(look, Math.max(800, 5 * (performance.now() - t)));
+  };
+  setTimeout(look, 800);
 
   /* Write the instructions, unless a CLAUDE.md that is not ours is already there. */
   live.writeGuide = async () => {
@@ -138,6 +153,7 @@ They describe things loosely, from memory or by where they sit on the map. Find 
 
 - Speech arrives as rough dictation. Tidy it, keep their meaning and their wording, and do not add ideas of your own.
 - Once you know what they are reading, make its source if it is missing and cite it in every note until they say otherwise. If you do not know, take the note anyway and ask then. "Page 40" applies from then on.
+- Speed matters most here. Write the file first and speak after; do not re-read these instructions, list folders or check your work between notes. Several files at once go in one step.
 - Write each note as soon as it is said. Reply with one short line ("Noted, p. 40") so as not to interrupt.
 - "Quote" means they are reading aloud: keep the words as given and say if they still need checking. "Question" makes a question. "Connect that to…" makes a connection. "Scrap that" removes your own last note (\`scrap: true\`).
 

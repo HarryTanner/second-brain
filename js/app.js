@@ -504,7 +504,7 @@
       !ours && h('p', { class: 'news' }, 'This folder already has a CLAUDE.md of its own, which was left alone. The AI will not know the note format until you move or rename it and open this window again.'),
       say('Things to say', '“Make individual notes on this PDF with page numbers.” (attach it with +)', '“Make a bibliography source for Ong, Orality and Literacy.”', '“I’m reading Goody, page 81. Note: lists have edges.”',
         '“Connect this thought with the one about forgetting, down to the south-east.” (“this” is whatever you have clicked here)', '“No, the other one.” “Scrap that.”'),
-      say('To make it smoother', 'Set Claude’s permission mode to “Accept edits”, so it does not ask before every note.', 'Press Talk to Claude to speak, if you see it beside the text box; otherwise use your computer’s dictation.', 'Standing wishes of your own go in a file called MY-INSTRUCTIONS.md in this folder.'),
+      say('To make it smoother', 'Set Claude’s permission mode to “Accept edits”, so it does not ask before every note.', 'Keep this window in view, side by side with Claude: browsers slow down pages that are hidden or covered.', 'Press Talk to Claude to speak, if you see it beside the text box; otherwise use your computer’s dictation.', 'Standing wishes of your own go in a file called MY-INSTRUCTIONS.md in this folder.'),
       h('p', { class: 'muted' }, 'What you say, and the PDF, go to that AI’s service. Second Brain itself sends nothing.')));
   }
 
@@ -532,6 +532,7 @@
     SB.store.ai = !!(backup && backup.ai);
     if (SB.store.ai && kind === 'folder') await SB.live.writeGuide().catch((e) => console.warn(e));
     SB.store.ready = true;
+    SB.live.watch();
     await SB.store.flush();                                          // also (re)builds backup.json if it was missing
     if (backup && backup.damaged) toast('backup.json could not be read. It was kept as backup-damaged.json and a new one was built from your files.');
     if (restored) toast('Restored ' + restored + ' item' + (restored === 1 ? '' : 's') + ' from ' + SB.store.BACKUP + '.');

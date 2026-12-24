@@ -75,7 +75,7 @@ that can work in a folder, such as Claude Desktop, can take notes in it, and the
    - "I'm reading Goody, page 81. Note: lists have edges"
    - "Connect this thought with the one about forgetting, down to the south-east" ("this" is whatever you have clicked on the map)
 
-New notes appear within a few seconds. **In Google Drive:** use Drive for desktop, and choose the same folder on your computer
+New notes appear about a second after they are written, sooner in recent versions of Chrome. Keep the window in view: browsers slow down hidden pages. **In Google Drive:** use Drive for desktop, and choose the same folder on your computer
 in both programs. Mirror the folder, or mark it *Available offline*, so that every file is really on your disk.
 
 Everything an AI writes has `author: "ai:…"`, a dashed cyan ring and an **AI** badge, and can be hidden
